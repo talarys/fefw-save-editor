@@ -1,0 +1,15 @@
+#[derive(Debug, thiserror::Error)]
+pub enum SaveError {
+    #[error("not a Fortune's Weave save file")]
+    NotASave,
+    #[error("checksum mismatch in {what}")]
+    Checksum { what: &'static str },
+    #[error("corrupt save: {0}")]
+    Corrupt(String),
+    #[error("rejected: {0}")]
+    Rejected(String),
+    #[error(transparent)]
+    Io(#[from] std::io::Error),
+}
+
+pub type Result<T> = std::result::Result<T, SaveError>;
