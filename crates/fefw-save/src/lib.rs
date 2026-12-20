@@ -4,4 +4,5 @@ pub mod bytes;
 pub mod container;
 pub mod error;
 pub mod hash;
+pub mod player;
 pub mod tree;
