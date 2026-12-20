@@ -23,7 +23,8 @@ fn reads_every_fixture() {
 fn round_trip_payload() {
     for (name, raw) in fixture_slots() {
         let slot = SlotFile::read(&raw).unwrap();
-        let again = SlotFile::read(&slot.to_bytes()).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let again =
+            SlotFile::read(&slot.to_bytes().unwrap()).unwrap_or_else(|e| panic!("{name}: {e}"));
         assert_eq!(again.payload, slot.payload, "{name}");
     }
 }
@@ -48,8 +49,5 @@ fn rejects_damage() {
     tail[last] ^= 0xFF;
     assert!(SlotFile::read(&tail).is_err());
 
-    assert!(matches!(
-        SlotFile::read(b"hello"),
-        Err(SaveError::NotASave)
-    ));
+    assert!(matches!(SlotFile::read(b"hello"), Err(SaveError::NotASave)));
 }

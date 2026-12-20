@@ -38,7 +38,9 @@ impl SlotFile {
         }
         let total = u32_at(raw, 0x100).ok_or_else(corrupt)? as usize;
         if total != raw.len() - 0x104 {
-            return Err(SaveError::Corrupt("file length does not match header".into()));
+            return Err(SaveError::Corrupt(
+                "file length does not match header".into(),
+            ));
         }
         let size = u32_at(raw, 0x108).ok_or_else(corrupt)? as usize;
         let body = FRAME_AT
@@ -46,8 +48,7 @@ impl SlotFile {
             .and_then(|end| raw.get(FRAME_AT..end))
             .ok_or_else(corrupt)?;
         let payload = if u32_at(raw, 0x110) == Some(3) {
-            zstd::stream::decode_all(body)
-                .map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?
+            zstd::stream::decode_all(body).map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?
         } else {
             body.to_vec()
         };
@@ -59,10 +60,11 @@ impl SlotFile {
         Ok(SlotFile { header, payload })
     }
 
-    pub fn to_bytes(&self) -> Vec<u8> {
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
         let mut payload = self.payload.clone();
         fix_embedded_hashes(&mut payload);
-        let frame = zstd::bulk::compress(&payload, ZSTD_LEVEL).unwrap_or_default();
+        let frame = zstd::bulk::compress(&payload, ZSTD_LEVEL)
+            .map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?;
         let mut out = vec![0u8; FRAME_AT + frame.len()];
         out[..HEADER_LEN].copy_from_slice(&self.header);
         if self.header[0x24] == 15 && payload.len() > 16 {
@@ -78,7 +80,7 @@ impl SlotFile {
         put_u32(&mut out, 0x10C, fnv1_32(&payload));
         put_u32(&mut out, 0x110, 3);
         out[FRAME_AT..].copy_from_slice(&frame);
-        out
+        Ok(out)
     }
 }
 
