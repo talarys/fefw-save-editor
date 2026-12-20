@@ -1,0 +1,5 @@
+/target
+/fixtures
+*.bak
+*.bak[0-9]*
+names-*.bin
