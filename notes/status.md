@@ -9,9 +9,9 @@
 
 ## Plan position
 1. Study reference and saves: done.
-2. Design doc: written, reviewer check running, then user approval.
-3. Implementation plan: next.
-4. Build.
+2. Design doc: approved 2026-12-20.
+3. Plans: plan 1 (save engine) written, awaiting user review. Plans 2 (name tables) and 3 (gpui app) follow.
+4. Build: one worker at a time (user's quota note, 2026-12-20).
 
 ## Pending
-- User approval of the design doc (withdrawn units read-only: confirmed by user 2026-12-20).
+- User review of plan 1.

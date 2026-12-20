@@ -48,7 +48,7 @@ name tables from the user's dump.
   `Global` (64 bytes, not edited). The recomp's `fefw.ini` sits in the recomp folder and names the `romfs`, `mods`
   and `save_dir` paths.
 - **Container format** (checked against this PC's `Auto`): u32 magic `0xCDEFBCDD` at 0x000 and 0x104; 0x004 = 0xE0;
-  0x008 = FNV-1a32 over `file[0x1F:0xFF]`; 0x100 = file length − 0x104; 0x108 = zstd frame length; 0x10C = FNV-1 32
+  0x008 = FNV-1 32 over `file[0x20:0x100]`; 0x100 = file length − 0x104; 0x108 = zstd frame length; 0x10C = FNV-1 32
   over the decompressed payload; 0x110 = 3; zstd frame from 0x124 to EOF.
 - **Payload:** a tree of blocks (Header, GameUserData, UnitPool, Transporter, Data, …) whose records point at each
   other with 24-bit pointers. When a list changes size, every pointer after it must be rewritten. Ids are the low 32
