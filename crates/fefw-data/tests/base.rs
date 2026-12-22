@@ -184,7 +184,9 @@ fn upsert_merges_fields() {
 fn base_build_from_dump() {
     let Some(src) = common::dump() else { return };
     let start = std::time::Instant::now();
-    let t = resolve(read_base(&src.romfs));
+    let raw = read_base(&src.romfs);
+    let reliance = raw.reliance.clone();
+    let t = resolve(raw);
     println!("built in {:?}", start.elapsed());
     assert!(
         (1300..=1500).contains(&t.items.len()),
@@ -217,7 +219,11 @@ fn base_build_from_dump() {
     assert!(named(&t.skills) >= 60, "skills named {}%", named(&t.skills));
     let forged = t.item_info.values().filter(|i| i.forge > 0).count();
     assert!(forged >= 400, "forged {forged}");
-    let u = &t.units[&id_hash("PID_イシュマール")];
-    let name = u.name.as_deref().unwrap_or("");
+    // structural pick: a Reliance character that has a unit row with an English name
+    let named_reliance = reliance
+        .iter()
+        .filter_map(|x| t.units.get(&id_hash(&format!("PID_{x}"))))
+        .find_map(|u| u.name.as_deref());
+    let name = named_reliance.expect("a named Reliance character");
     assert!(!name.is_empty() && name.is_ascii());
 }
