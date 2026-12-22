@@ -48,7 +48,7 @@ pub fn run(args: Args) {
 
 /// A 1200x800 window (centered) that can shrink to 960x640, the smallest size the
 /// sidebar plus the Units list and detail still fit in. Window sizes are physical
-/// window geometry, hence pixels.
+/// window geometry, hence pixels. The app draws its own title bar (gpui-kit TitleBar).
 fn window_options(cx: &mut App) -> WindowOptions {
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
@@ -57,6 +57,6 @@ fn window_options(cx: &mut App) -> WindowOptions {
             cx,
         ))),
         window_min_size: Some(size(gpui_kit::px(960.0), gpui_kit::px(640.0))),
-        ..WindowOptions::default()
+        ..gpui_kit::component::TitleBar::window_options()
     }
 }
