@@ -15,8 +15,14 @@
    Tasks 6-8 (convoy, flags, supports) and the tree stack fix done 2026-12-22. Task 9 (session: undo,
    verification, backups, safe writes) done 2026-12-22. Whole-branch review fixes done 2026-12-22 (60 tests). Next: plan 2.
    Detailed ledger: `.superpowers/sdd/2026-12-20-plan-1-save-engine/progress.md` (git-ignored).
-5. Plan 2 (name tables, `fefw-data`): plan 2 written, awaiting review
-   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks).
+5. Plan 2 (name tables, `fefw-data`): plan written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-8 done
+   2026-12-22 (116 workspace tests); whole-branch review fixes (9 findings: test content strings, cache key LOGIC/version, inferred support flags, mod column checks, MSBT label cap, tmp cleanup, Sources::find(default_ini), flag-map proof, collision dedup) done 2026-12-22 (120 tests); next: plan 3 (gpui app).
+   Ledger: `.superpowers/sdd/2026-12-22-plan-2-name-tables/progress.md`.
+   Support point order (probe, 2026-12-22): the point-table pair hash is `fnv1_32("RID_<A>_RID_<B>")` over the
+   Reliance characters (one order per pair in a save); every known hash of every oracle fixture matches, so
+   `PointOrder::Derived`, not inferred. Open: no fixture save holds any `支援会話_` flag by the harvested names.
+   Flag-name coverage of real saves is about 41% (hash proven; the rest are names found in no table).
 
 ## Pending
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
