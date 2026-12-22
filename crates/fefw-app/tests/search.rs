@@ -18,6 +18,7 @@ fn info(kind: u8) -> ItemInfo {
         forge: 0,
         own_slot: true,
         own_slot_inferred: true,
+        row: 0,
     }
 }
 

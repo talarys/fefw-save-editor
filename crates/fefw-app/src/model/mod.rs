@@ -1,4 +1,5 @@
 pub mod config;
+pub mod convoy;
 pub mod messages;
 pub mod slots;
 pub mod state;

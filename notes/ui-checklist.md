@@ -1,0 +1,35 @@
+# UI checklist (manual)
+
+Run against a copy of a save folder, not the real one: `fefw-save-editor --dir <copy>`.
+A section is added per page as it lands.
+
+## Units
+1. Open Units. The list shows the party; withdrawn units (if any) come last and are marked.
+   Pick one: its form fills in. A withdrawn unit shows the read-only line and every field and button is disabled.
+2. Type in the search box: the list narrows as you type (name, key or hex id). Clear it: all units are back.
+3. Level field: type `30`, Enter. The list row and Undo/Save light up. A yellow line says the EXP no longer matches.
+   Type 0-99 in EXP and press Enter (or Set): the line goes away.
+4. Bad input (`abc`, `0`, `100` for level; `100` for EXP; `256` for a stat): a red message under the field, nothing changes, Undo does not light up.
+5. Set the same level again: nothing is recorded (Undo stays as it was).
+6. Click away from a field with half-typed text, then back: it shows the stored value, not the old text.
+7. Items tab: Change opens a picker filtered to the item's type; tick "any type" to widen it; search narrows it; click an entry to apply.
+   Remove drops the item; Add item appends. Other units are untouched and the same unit stays selected.
+8. Classes tab: Change class; the note says weapons and class skills stay. The class list is read-only.
+9. Skills tab: click a skill chip to remove it; Add skill opens the picker.
+10. Undo twice restores both edits and the form follows. Redo reapplies.
+11. Ctrl+S: status bar names the backup (`<slot>.bak`); reopen the app: the change is there.
+12. Ids-only mode (start with `--ini` pointing at a missing file): names show as `unknown 0x...`, pickers are empty, the banner offers "Pick folder...", editing numbers still works.
+13. Switch slot in the slot picker: the unit list reloads for that slot; a half-typed value is dropped.
+
+## Convoy
+1. Open Convoy. Rows show slot number, name, quantity, forge level and a "per copy" / "stack" marker with an "inferred" badge. The free-slot count is on the top bar.
+2. Search narrows the rows. Scroll the whole list: smooth.
+3. Select a row, type a quantity, Enter (or Set): it changes; 0 removes the row; 1000 or text gives a red message. Remove clears the slot.
+4. Add item: pick an item, set a quantity, click it. A weapon-type item adds that many copies in free slots (quantity 1 each). A stacking item adds to its stack or into its own slot.
+   If the app cannot tell which slot a stacking item belongs in (few stacks around it), it says so and changes nothing.
+5. Add more copies than free slots: refused with a message, nothing changes.
+6. All materials...: enter a quantity; the status bar says how many were set, added, skipped. Every material row now shows that quantity.
+7. Undo restores each step; Ctrl+S then reopen: the convoy keeps the changes.
+8. Ids-only mode: Add item and All materials are greyed out; the note explains it; changing a quantity of an existing row still works.
+9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
+10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.

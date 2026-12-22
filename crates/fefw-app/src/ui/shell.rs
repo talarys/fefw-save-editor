@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
 
 use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
+use super::convoy::ConvoyView;
 use super::units::UnitsView;
 use super::widgets::apply_accent;
 use crate::model::config::{
@@ -156,6 +157,7 @@ enum Pick {
 pub struct Shell {
     pub model: Entity<AppModel>,
     units: Entity<UnitsView>,
+    convoy: Entity<ConvoyView>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -208,9 +210,11 @@ impl Shell {
         });
 
         let units = cx.new(|cx| UnitsView::new(model.clone(), window, cx));
+        let convoy = cx.new(|cx| ConvoyView::new(model.clone(), window, cx));
         let mut shell = Shell {
             model,
             units,
+            convoy,
             focus,
             _subs: vec![activation],
         };
@@ -774,6 +778,8 @@ impl Render for Shell {
             settings::view(self, cx).into_any_element()
         } else if page == Page::Units {
             self.units.clone().into_any_element()
+        } else if page == Page::Convoy {
+            self.convoy.clone().into_any_element()
         } else {
             div()
                 .p_4()

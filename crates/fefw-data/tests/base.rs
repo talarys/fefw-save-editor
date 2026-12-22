@@ -114,7 +114,10 @@ fn own_slot_rule() {
         ("IID_K7", 7, 1, 0, true),
         ("IID_K8", 8, 1, 0, false),
         ("IID_SH", 13, 1, 26, true),
+        ("IID_S7", 13, 1, 27, true),
+        ("IID_S9", 13, 1, 29, true),
         ("IID_SX", 13, 1, 25, false),
+        ("IID_SY", 13, 1, 30, false),
     ];
     for (k, kind, uses, usage, _) in cases {
         raw.upsert(
