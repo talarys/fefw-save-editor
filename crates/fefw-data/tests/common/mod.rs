@@ -1,9 +1,12 @@
 #![allow(dead_code)]
 use fefw_data::Sources;
 
-/// The user's dump, or `None` (with a skip note) when it is not available.
+/// The user's dump (`FEFW_INI`, `FEFW_ROMFS`, or the default ini of this PC), or `None`
+/// (with a skip note) when it is not available.
 pub fn dump() -> Option<Sources> {
-    let found = Sources::find();
+    let found = Sources::find(Some(std::path::Path::new(
+        r"S:\Recomps\Fire Emblem Fortune's Weave\fefw.ini",
+    )));
     if found.is_none() {
         println!("skip: no dump (set FEFW_INI)");
     }

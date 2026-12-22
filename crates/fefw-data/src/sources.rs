@@ -8,8 +8,6 @@ pub struct Sources {
     pub mods: Option<PathBuf>,
 }
 
-const DEFAULT_INI: &str = r"S:\Recomps\Fire Emblem Fortune's Weave\fefw.ini";
-
 impl Sources {
     /// Reads `romfs` and `mods` from the `[fs]` section of a `fefw.ini`.
     pub fn from_ini(path: &Path) -> Result<Sources> {
@@ -56,8 +54,9 @@ impl Sources {
         }
     }
 
-    /// Finds the dump: `FEFW_INI`, else `FEFW_ROMFS`, else the default ini if it exists.
-    pub fn find() -> Option<Sources> {
+    /// Finds the dump: `FEFW_INI`, else `FEFW_ROMFS`, else `default_ini` (the caller's own
+    /// location of `fefw.ini`, for example from its settings) if it exists.
+    pub fn find(default_ini: Option<&Path>) -> Option<Sources> {
         let found = if let Some(ini) = std::env::var_os("FEFW_INI") {
             Sources::from_ini(Path::new(&ini)).ok()
         } else if let Some(romfs) = std::env::var_os("FEFW_ROMFS") {
@@ -65,10 +64,10 @@ impl Sources {
                 romfs: PathBuf::from(romfs),
                 mods: None,
             })
-        } else if Path::new(DEFAULT_INI).is_file() {
-            Sources::from_ini(Path::new(DEFAULT_INI)).ok()
         } else {
-            None
+            default_ini
+                .filter(|p| p.is_file())
+                .and_then(|p| Sources::from_ini(p).ok())
         };
         found.filter(|s| s.romfs.join("GameData").is_dir())
     }

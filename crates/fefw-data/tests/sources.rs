@@ -50,9 +50,16 @@ fn find_honours_env() {
         std::env::remove_var("FEFW_INI");
         std::env::set_var("FEFW_ROMFS", with.path());
     }
-    let a = Sources::find();
+    let a = Sources::find(None);
     unsafe { std::env::set_var("FEFW_ROMFS", without.path()) };
-    let b = Sources::find();
+    let b = Sources::find(None);
+    // with neither variable set, the caller's default ini is used
+    unsafe { std::env::remove_var("FEFW_ROMFS") };
+    let ini = with.path().join("fefw.ini");
+    std::fs::create_dir_all(with.path().join("rom/GameData")).unwrap();
+    std::fs::write(&ini, "[fs]\nromfs=rom\n").unwrap();
+    let c = Sources::find(Some(&ini));
+    let d = Sources::find(Some(&with.path().join("none.ini")));
     unsafe {
         match old_ini {
             Some(v) => std::env::set_var("FEFW_INI", v),
@@ -67,4 +74,6 @@ fn find_honours_env() {
     assert_eq!(a.romfs, with.path());
     assert_eq!(a.mods, None);
     assert!(b.is_none());
+    assert_eq!(c.unwrap().romfs, with.path().join("rom"));
+    assert!(d.is_none());
 }
