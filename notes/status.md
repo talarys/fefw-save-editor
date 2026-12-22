@@ -50,7 +50,10 @@
    Convoy rebuilt on the widgets (Collapsible group cards, inline quantity editor, kit Dialog with footer).
    Not run in the app (user asked for no UI testing): wheel stepping, Convoy page, scrollbars. One driver run hinted
    that after a wheel commit on a stat box the window did not redraw; unconfirmed, check by hand.
-   Next: user's hand pass; Player, Supports, Flags layouts still old.
+   Player, Supports, Flags rebuilt on the same widgets (2026-12-22, one commit each; cargo test and clippy clean, smoke run
+   per page stayed up 6 s with empty stderr; one Player launch right after smoke-copy exited once, two reruns fine).
+   Not run in the app (user asked for no UI testing): all three pages' layouts, segmented controls, wheel stepping and
+   scroll bars on them. Flags keeps `uniform_list` (kit DataTable not used). Next: user's hand pass.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).

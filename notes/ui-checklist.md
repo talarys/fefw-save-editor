@@ -99,6 +99,7 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 7. Ids-only mode: the group buttons are greyed.
 
 ## Player
+Layout (gpui-kit remake): header shows lord and part/chapter; "Run" card holds Gold, Renown EXP, Karma shards, Playthrough (number boxes, Set button, mouse wheel steps by 1); "Run settings" card holds Difficulty and Mode as segmented controls plus the note. Missing wallet/settings show a warning line and disable the boxes. Scroll bar at the right edge.
 1. Open Player. Header shows lord (or `route <code>`), part and chapter. Gold, Renown EXP, Karma shards and Playthrough show the stored numbers.
 2. Gold: type `123456`, Enter (or Set): Undo/Save light up. Click away from a half-typed value: the stored value comes back.
 3. Bad input (`-1`, `abc`, `4294967296`, empty): red message under the field, nothing changes, Undo does not light up. Same value again: no undo step.
@@ -109,6 +110,7 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 8. Switch slot: all fields reload for that slot; half-typed text is dropped.
 
 ## Supports
+Layout (gpui-kit remake): list pane on the left (search with clear button, rows `A - B`, level letter, points, pair count at the bottom, scroll bar), detail page on the right (header with pair, Support card with level, next level, points box with wheel, Set level segments; Conversations card with chips and the inferred note). Ids-only: warning line, search and recorded conversations only.
 1. Open Supports. The list shows pairs as `A - B`, a level letter (`-`, C, B, A, S), points and "next at N" (or "max"). Search narrows by either name, key or hex pair id.
 2. Select a pair: the right panel shows the points field, five level buttons (current one highlighted) and the conversations as chips (`C seen`, `B not seen`...). An "inferred" badge on chips means the flag names are not read from the game data.
 3. Type points (`400`), Enter or Set: level letter and "next at" update; Undo/Save light up. `3201`, `abc`, empty: red message, nothing changes.
@@ -120,6 +122,7 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 9. A pair hash that no known pair explains would show as `unknown 0x...` at the end of the list (not expected in normal saves).
 
 ## Flags
+Layout (gpui-kit remake): toolbar (search with clear button, "Changed this session" toggle, "N of M flags"), a value editor line for the selected flag (name, value box with wheel, Set, error), then the table with column headers (Name, Original id, Hash, Value, changed tag) and a scroll bar. Table width is capped on wide windows.
 1. Open Flags. Columns: name (inferred badge where the name is inferred), original id, hash `0x........`, value. The top bar shows "N of M flags". Unnamed flags read `unknown 0x...` and come last.
 2. Scroll the whole list fast (about 60,000 rows in a full save): no stutter.
 3. Search (Ctrl+F focuses it): narrows as you type; matches name, original id and hex hash (with or without `0x`). Clear it: everything is back.
