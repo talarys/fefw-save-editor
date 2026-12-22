@@ -177,6 +177,16 @@ fn damaged_detected() {
 }
 
 #[test]
+fn health_in_ids_only_mode_is_unknown_or_checks_ids() {
+    let n = Names::ids_only("test");
+    let mut c = with_stacks();
+    assert!(matches!(health(Some(&c), &n), Health::Unknown(_)));
+    // the same plain id stacked twice with one > 1 is damaged even without tables
+    put(&mut c, 40, 200, 2);
+    assert!(matches!(health(Some(&c), &n), Health::Damaged(_)));
+}
+
+#[test]
 fn qty_bounds() {
     let n = synth();
     let c = with_stacks();
@@ -199,6 +209,28 @@ fn qty_bounds() {
     assert!(set_qty(&g, &n, 0, 2).is_err());
     assert!(set_qty(&g, &n, 0, 1).is_ok());
     assert!(set_qty(&c, &n, 0, 1).is_err()); // empty slot
+}
+
+#[test]
+fn stack_in_pool_or_wrong_slot_is_not_counted() {
+    let n = synth();
+    // a copy of 205 in the pool (below 150): add must go to the home slot, not onto the pool copy
+    let mut c = with_stacks();
+    put(&mut c, 40, 205, 2);
+    let d = add(&c, &n, 205, 1).unwrap();
+    assert_eq!(d.slots[40].qty, 2);
+    assert_eq!(d.slots[10 + 5 + OFFSET].qty, 1);
+    // a stack of 200 sitting in another item's slot is refused, not extended
+    let mut c = with_stacks();
+    c.slots[10 + OFFSET] = Slot { qty: 0, item: None };
+    put(&mut c, 10 + 1 + OFFSET + 50, 200, 3);
+    assert!(add(&c, &n, 200, 1).is_err());
+    // all_materials counts it as blocked, and does not report it as set
+    let (d, r) = all_materials(&c, &n, 5).unwrap();
+    assert_eq!(r.blocked, 1);
+    assert_eq!(r.set, 6);
+    assert_eq!(r.added, 3);
+    assert_eq!(d.slots[10 + 1 + OFFSET + 50].qty, 3);
 }
 
 #[test]

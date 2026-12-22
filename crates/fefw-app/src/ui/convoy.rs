@@ -291,7 +291,7 @@ impl Render for ConvoyView {
             .state
             .as_ref()
             .is_some_and(|s| s.names.tables.is_none());
-        let editable = health == Health::Ok;
+        let editable = matches!(health, Health::Ok | Health::Unknown(_));
         let can_add = editable && !ids_only;
         let q = Query::parse(&self.search.read(cx).value());
         let shown_rows: Vec<ConvoyRow> = rows
@@ -409,7 +409,7 @@ impl Render for ConvoyView {
                 notes = notes.child(div().text_color(cx.theme().warning).child(DAMAGED_TEXT))
             }
             Health::Missing => notes = notes.child("This save has no convoy."),
-            Health::Ok => {}
+            Health::Ok | Health::Unknown(_) => {}
         }
         if ids_only {
             notes = notes.child(

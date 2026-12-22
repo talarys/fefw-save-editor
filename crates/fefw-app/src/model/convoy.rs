@@ -55,6 +55,8 @@ pub struct ConvoyRow {
 pub enum Health {
     Ok,
     Damaged(String),
+    /// Without name tables only the id-based check ran; edits that need item rules are refused.
+    Unknown(String),
     Missing,
 }
 
@@ -80,7 +82,11 @@ pub fn health(c: Option<&Convoy>, n: &Names) -> Health {
         let Some(it) = s.item.as_ref().filter(|i| i.extra.is_none()) else {
             continue;
         };
-        if n.item_info(it.id).is_some_and(|i| !i.own_slot) {
+        let stacking = match n.tables {
+            Some(_) => n.item_info(it.id).is_some_and(|i| !i.own_slot),
+            None => true, // rules unknown: judge by ids alone
+        };
+        if stacking {
             if seen.contains(&it.id) {
                 dup.push(it.id);
             }
@@ -97,6 +103,10 @@ pub fn health(c: Option<&Convoy>, n: &Names) -> Health {
         Health::Damaged(format!(
             "{DAMAGED_TEXT} (The same stack is in more than one slot; inferred rule.)"
         ))
+    } else if n.tables.is_none() {
+        Health::Unknown(
+            "Health unknown without name tables (only the repeated-stack check ran).".into(),
+        )
     } else {
         Health::Ok
     }
@@ -149,11 +159,19 @@ fn info_for(n: &Names, id: u32) -> Result<&ItemInfo, String> {
         .ok_or_else(|| "Needs the name tables to know how this item is stored".to_string())
 }
 
-/// The slot of the stack holding `id`, if any.
-fn stack_slot(c: &Convoy, id: u32) -> Option<usize> {
-    c.slots
-        .iter()
-        .position(|s| !is_empty(s) && s.item.as_ref().is_some_and(|i| i.id == id))
+/// The slot of the stack holding `id`, if any. Only slots from [`GEAR_POOL_END`] on count (the
+/// pool below holds per-copy rows). When the home slot can be worked out, the stack must be in
+/// it: a stack in another item's slot is ignored by the game, so it is refused (`Err`).
+fn stack_slot(c: &Convoy, n: &Names, id: u32) -> Result<Option<usize>, String> {
+    let Some(k) = (GEAR_POOL_END..c.slots.len())
+        .find(|&k| !is_empty(&c.slots[k]) && c.slots[k].item.as_ref().is_some_and(|i| i.id == id))
+    else {
+        return Ok(None);
+    };
+    match home_slot(c, n, id) {
+        Ok(h) if h != k => Err("This item's stack sits in a slot the game ignores (inferred rule)".into()),
+        _ => Ok(Some(k)),
+    }
 }
 
 /// The home slot of a stacking item: its row plus the constant shared by the stacks around it.
@@ -237,7 +255,7 @@ pub fn add(c: &Convoy, n: &Names, id: u32, qty: u16) -> Result<Convoy, String> {
         }
         return Ok(out);
     }
-    if let Some(k) = stack_slot(c, id) {
+    if let Some(k) = stack_slot(c, n, id)? {
         let total = u32::from(c.slots[k].qty) + u32::from(qty);
         if total > u32::from(STACK_MAX) {
             return Err(format!("A stack holds at most {STACK_MAX}"));
@@ -351,10 +369,17 @@ pub fn all_materials(
     let mut out = c.clone();
     let mut r = MaterialsReport::default();
     for id in mats {
-        if let Some(k) = stack_slot(c, id) {
-            out.slots[k].qty = qty;
-            r.set += 1;
-            continue;
+        match stack_slot(c, n, id) {
+            Ok(Some(k)) => {
+                out.slots[k].qty = qty;
+                r.set += 1;
+                continue;
+            }
+            Ok(None) => {}
+            Err(_) => {
+                r.blocked += 1;
+                continue;
+            }
         }
         let k = home_slot(c, n, id)?;
         if is_empty(&c.slots[k]) {
@@ -383,7 +408,7 @@ pub fn apply_convoy(
         .and_then(|s| convoy::read(&s.payload).ok())
         .flatten();
     match health(c.as_ref(), &st.names) {
-        Health::Ok => {}
+        Health::Ok | Health::Unknown(_) => {}
         Health::Missing => return Err("This save has no convoy".into()),
         Health::Damaged(m) => return Err(m),
     }
