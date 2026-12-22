@@ -59,7 +59,7 @@ name tables from the user's dump.
   several mods are code-only DLLs whose added content has no data file to read.
 - **The reference editor has already been used on these saves:** `Auto.bak`, `Auto.bak30…38` and `_snapshots\` exist.
   Our backups use the same naming so the two editors can be used side by side.
-- **Toolchain:** Rust 1.99. gpui 0.3.0 and gpui-component 1.0.0 on crates.io, pinned to exact versions.
+- **Toolchain:** Rust 1.100.1 (pinned in `rust-toolchain.toml`; gpui-macros 0.3.0 does not build on 1.99.1). gpui 0.3.0 and gpui-component 1.0.0 on crates.io, pinned to exact versions.
 - **Private data stays out of Git:** saves, the dump and generated name tables are never committed.
 
 ## Approaches considered
