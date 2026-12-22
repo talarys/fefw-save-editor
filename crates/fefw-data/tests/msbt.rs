@@ -144,3 +144,25 @@ fn reads_dump_messages() {
         );
     }
 }
+
+#[test]
+fn overlapping_buckets_are_capped() {
+    let good = tiny_msbt(&[("LBL_A", "A")]);
+    let txt = find(&good, b"TXT2");
+    let txt_body = good[txt + 16..txt + 16 + 12].to_vec();
+    // 200 buckets that all start at the same run of 2000 empty labels and claim u32::MAX each
+    let buckets = 200usize;
+    let first = 4 + buckets * 8;
+    let mut lbl = (buckets as u32).to_le_bytes().to_vec();
+    for _ in 0..buckets {
+        lbl.extend(u32::MAX.to_le_bytes());
+        lbl.extend((first as u32).to_le_bytes());
+    }
+    lbl.extend(vec![0u8; 2000]);
+    let mut b = good[..0x20].to_vec();
+    b.extend(common::msbt_section(b"LBL1", &lbl));
+    b.extend(common::msbt_section(b"TXT2", &txt_body));
+    assert!(msbt::read(&b).is_err());
+    // the honest file still reads
+    assert_eq!(msbt::read(&good).unwrap().len(), 1);
+}

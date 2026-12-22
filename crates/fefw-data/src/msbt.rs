@@ -122,12 +122,19 @@ pub fn read(bytes: &[u8]) -> Result<HashMap<String, String>> {
 
     let mut out = HashMap::new();
     let buckets = u32_at(lbl1, 0).unwrap_or(0) as usize;
+    // a label takes at least 5 bytes, so an honest file never has more labels than this; crafted
+    // buckets that overlap and repeat the same labels would otherwise cost buckets x labels
+    let mut budget = lbl1.len() / 5;
     for b in 0..buckets.min(lbl1.len() / 8) {
         let (Some(n), Some(off)) = (u32_at(lbl1, 4 + b * 8), u32_at(lbl1, 8 + b * 8)) else {
             continue;
         };
         let mut p = off as usize;
         for _ in 0..n {
+            if budget == 0 {
+                return Err(bad("more labels than the label section can hold"));
+            }
+            budget -= 1;
             let Some(&len) = lbl1.get(p) else { break };
             let name_end = p + 1 + usize::from(len);
             let (Some(name), Some(index)) = (lbl1.get(p + 1..name_end), u32_at(lbl1, name_end))

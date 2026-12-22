@@ -77,7 +77,7 @@ pub fn tiny_table(fields: &[(&str, &str, usize)], rows: &[(&str, Vec<u8>)]) -> V
     out
 }
 
-fn msbt_section(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
+pub fn msbt_section(magic: &[u8; 4], body: &[u8]) -> Vec<u8> {
     let mut s = magic.to_vec();
     s.extend((body.len() as u32).to_le_bytes());
     s.extend([0u8; 8]);
