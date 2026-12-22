@@ -462,3 +462,24 @@ fn list_edits_are_compared_in_full() {
     let v = v.iter().find(|x| x.start == u.start).unwrap();
     assert_eq!(v.items, items);
 }
+
+#[test]
+fn partial_save_reports_written_slots() {
+    let Some(dir) = copy_fixtures() else { return };
+    let mut s = Session::open(dir.path()).unwrap();
+    let (a, b) = (index(&s, "Auto"), index(&s, "Manual1"));
+    assert!(a < b);
+    set_gold(&mut s, a, 111);
+    set_gold(&mut s, b, 222);
+    // a directory where the second slot's temp file goes makes that write fail
+    std::fs::create_dir(dir.path().join("Manual1.tmp")).unwrap();
+    let r = s.save(false);
+    match r {
+        Err(SaveError::Partial { written, .. }) => assert_eq!(written, vec!["Auto".to_string()]),
+        other => panic!("{other:?}"),
+    }
+    assert!(!s.slots()[a].dirty);
+    assert!(s.slots()[b].dirty);
+    assert_eq!(disk_gold(dir.path(), "Auto"), 111);
+    assert!(!s.changed_on_disk().contains(&a));
+}

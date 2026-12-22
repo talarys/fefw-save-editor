@@ -387,16 +387,33 @@ impl Session {
             }
             built.push((i, bytes, back, p));
         }
-        let mut saved = Vec::new();
+        let mut saved: Vec<(String, Option<String>)> = Vec::new();
         for (i, bytes, back, p) in built {
             let name = self.slots[i].name.clone();
-            let bak = backup::make(&self.dir, &name)?;
-            write_atomic(&self.dir, &name, &bytes)?;
+            let partial = |saved: &[(String, Option<String>)], e: SaveError| {
+                let written = saved.iter().map(|(n, _)| n.clone()).collect();
+                SaveError::Partial {
+                    written,
+                    source: Box::new(e),
+                }
+            };
+            let bak = match backup::make(&self.dir, &name) {
+                Ok(b) => b,
+                Err(e) => return Err(partial(&saved, e)),
+            };
+            if let Err(e) = write_atomic(&self.dir, &name, &bytes) {
+                return Err(partial(&saved, e));
+            }
+            // the file is on disk: record that first, so a failing stamp can't leave this
+            // slot looking dirty
             let s = &mut self.slots[i];
-            s.disk = DiskStamp::of(&s.path)?;
             s.file = back;
             s.set_payload(p);
             saved.push((name, bak));
+            match DiskStamp::of(&s.path) {
+                Ok(d) => s.disk = d,
+                Err(e) => return Err(partial(&saved, e)),
+            }
         }
         Ok(SaveReport { saved })
     }
