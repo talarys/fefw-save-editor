@@ -11,9 +11,9 @@ A section is added per page as it lands.
    the shortcut) and Save (greyed when nothing changed). Click each of them: they act (they used to do nothing:
    Windows treated a press on them as a window drag). Ctrl+Z / Ctrl+Y / Ctrl+S still work. Dragging the empty part
    of the bar still moves the window. `tools/titlebar-hittest.ps1` checks the controls are click areas.
-9. Mouse wheel over any number box (stats, level, EXP, gold, renown, karma, playthrough, support points, flag
+9. Click into any number box first, then mouse wheel over it (stats, level, EXP, gold, renown, karma, playthrough, support points, flag
    value, convoy quantity, Settings points per level, the quantity in the item picker and the convoy group dialogs):
-   wheel up adds 1, down takes 1, stopping at the field's limits; the page does not scroll. The value is written
+   wheel up adds 1, down takes 1, stopping at the field's limits; the page does not scroll while the box is focused. Over a box you have NOT clicked into, the wheel changes nothing and the page scrolls normally. The value is written
    about half a second after the wheel stops, through the same checks as typing (budget/level refusals show the red
    message), and a whole burst is one undo step.
 10. Scroll bars are visible on every scrolling area: page content, unit list, convoy, flags and supports lists, the

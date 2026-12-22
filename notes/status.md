@@ -74,3 +74,7 @@
 - Pending wheel commits live in a registry (`widgets::Pending`, `flush_wheel`, `wheel_pending`). Undo, Redo, Save, page switch and slot switch flush (commit now) first, then run; shell does it deferred (`Shell::after_flush`) because commits may update the shell.
 - `wheel_step` saturates and leaves values already outside the field's range untouched.
 - Never run in the app (user tests by hand): Ctrl+Z / Save / page switch / slot switch within 450 ms of a wheel tick.
+
+## Wheel only when focused (ui-gpui-kit)
+- `widgets::wheel_number` now steps only while its box has keyboard focus (`InputState::focus_handle(cx).is_focused(window)`), decided by the pure `wheel_action`. Unfocused box: wheel passes through, page scrolls. Focused box: steps and stops propagation (no page scroll). Commit/flush behaviour unchanged.
+- Never run in the app (user tests by hand): focus detection on the real input, page scroll over an unfocused box.

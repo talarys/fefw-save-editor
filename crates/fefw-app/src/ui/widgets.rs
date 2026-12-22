@@ -16,7 +16,7 @@
 //! ```
 //!
 //! Number boxes go through `wheel_number(input, range, enabled, commit)`: the mouse wheel
-//! over the box steps the value by 1 (up = more), clamped to `range`, and calls the same
+//! over the focused box (click into it first; an unfocused box lets the page scroll) steps the value by 1 (up = more), clamped to `range`, and calls the same
 //! commit as Enter once the wheel has been still for `WHEEL_SETTLE`, so a burst of ticks is
 //! one validated edit and one undo step. Every scrolling area shows the kit's scrollbar:
 //! `scroll_area` for pages and panes, `list_scrollbar` around a `uniform_list`.
@@ -42,7 +42,7 @@ use gpui_kit::component::scroll::{Scrollable, ScrollableElement, ScrollbarMode};
 use gpui_kit::component::tag::Tag;
 use gpui_kit::component::{ActiveTheme, Icon, IconName, Sizable, StyledExt, Theme, h_flex, v_flex};
 use gpui_kit::{
-    AnyElement, App, Div, ElementId, Entity, EntityId, InteractiveElement, ScrollEvent,
+    AnyElement, App, Div, ElementId, Entity, EntityId, Focusable, InteractiveElement, ScrollEvent,
     UniformListScrollHandle, IntoElement, ParentElement, Rems,
     RenderOnce, SharedString, Stateful, Styled, Window, div, rems,
 };
@@ -225,7 +225,21 @@ pub fn wheel_step(text: &str, up: bool, range: &RangeInclusive<i64>) -> Option<S
     })
 }
 
-/// A number box that the mouse wheel steps (see the module notes). `commit` is the box's
+/// What a wheel event over a number box does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum WheelAction {
+    /// Step the value and keep the page from scrolling.
+    Step,
+    /// Leave the value alone; the page scrolls as usual.
+    PassThrough,
+}
+
+/// Only a focused, enabled box with a real wheel delta steps; every other case passes through.
+pub fn wheel_action(focused: bool, enabled: bool, has_delta: bool) -> WheelAction {
+    if focused && enabled && has_delta { WheelAction::Step } else { WheelAction::PassThrough }
+}
+
+/// A number box that the mouse wheel steps (only while it has focus) (see the module notes). `commit` is the box's
 /// normal commit (the one Enter runs); it gets the window back after the wheel settles.
 pub fn wheel_number(
     input: &Entity<InputState>,
@@ -237,11 +251,9 @@ pub fn wheel_number(
     let commit: WheelCommit = Rc::new(commit);
     div()
         .on_scroll(move |ev: &ScrollEvent, window, cx| {
-            if !enabled {
-                return;
-            }
             let dy = ev.delta.pixel_delta(gpui_kit::px(16.0)).y;
-            if dy == gpui_kit::px(0.0) {
+            let focused = state.read(cx).focus_handle(cx).is_focused(window);
+            if wheel_action(focused, enabled, dy != gpui_kit::px(0.0)) == WheelAction::PassThrough {
                 return;
             }
             cx.stop_propagation();
@@ -551,7 +563,7 @@ pub fn apply_accent(accent: Option<&str>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::{Pending, wheel_step};
+    use super::{Pending, WheelAction, wheel_action, wheel_step};
 
     #[test]
     fn wheel_step_survives_extremes() {
@@ -595,6 +607,14 @@ mod tests {
         let t = p.arm(1, "a");
         assert_eq!(p.fire(&1, t), Some("a"));
         assert!(p.take_all().is_empty());
+    }
+
+    #[test]
+    fn wheel_only_steps_when_focused() {
+        assert_eq!(wheel_action(true, true, true), WheelAction::Step);
+        assert_eq!(wheel_action(false, true, true), WheelAction::PassThrough);
+        assert_eq!(wheel_action(true, false, true), WheelAction::PassThrough);
+        assert_eq!(wheel_action(true, true, false), WheelAction::PassThrough);
     }
 
     #[test]
