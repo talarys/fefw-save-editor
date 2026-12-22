@@ -193,7 +193,12 @@ impl ConvoyView {
                     Some(st) => {
                         let slot = st.slot;
                         let names = st.names.clone();
-                        apply_convoy(st, slot, move |c| add(c, &names, id, q))
+                        let r = apply_convoy(st, slot, move |c| add(c, &names, id, q));
+                        if r.is_ok() {
+                            st.status =
+                                "Added to the convoy (home-slot rule is inferred)".to_string();
+                        }
+                        r
                     }
                     None => Err("No save is open".to_string()),
                 };
@@ -227,6 +232,14 @@ impl ConvoyView {
                 .flex_col()
                 .gap_2()
                 .child("Set every material to this quantity (added when absent).")
+                .child(
+                    div()
+                        .flex()
+                        .gap_1()
+                        .text_xs()
+                        .child(inferred_badge())
+                        .child("Which items count as materials and where they go is inferred from saves."),
+                )
                 .child(div().w(px(120.0)).child(Input::new(&input)));
             if let Some(e) = err.read(cx) {
                 col = col.child(inline_error(cx, e.clone()));
@@ -252,7 +265,7 @@ impl ConvoyView {
                                         });
                                         if let (Ok(()), Some(r)) = (&r, rep) {
                                             st.status = format!(
-                                                "Materials: {} set, {} added, {} skipped",
+                                                "Materials: {} set, {} added, {} skipped (home-slot and materials rules are inferred)",
                                                 r.set, r.added, r.blocked
                                             );
                                         }
