@@ -1,13 +1,13 @@
 //! A save folder opened for editing: every slot in memory, verified edits with one undo
 //! history across slots, and saves that back up first and never overwrite a slot the game
 //! wrote after we loaded it unless asked to.
+use std::collections::HashSet;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use crate::backup;
 use crate::blocks::Payload;
-use crate::bytes::get_u32;
 use crate::container::SlotFile;
 use crate::convoy::{self, Convoy};
 use crate::error::{Result, SaveError};
@@ -573,25 +573,64 @@ impl Session {
         })
     }
 
-    /// Sets the points of the support row at `offset` (0 to the top level's requirement).
-    pub fn edit_support(&mut self, slot: usize, offset: usize, points: u32) -> Result<()> {
+    /// Sets the points of the support row of `pair`, which the caller read at `offset`
+    /// (0 to the top level's requirement). The table is found again inside the edit; if the
+    /// pair is no longer at `offset` (the payload moved since) the edit is refused.
+    pub fn edit_support(
+        &mut self,
+        slot: usize,
+        offset: usize,
+        pair: u32,
+        known_pairs: &HashSet<u32>,
+        points: u32,
+    ) -> Result<()> {
         let max = LEVEL_POINTS[LEVEL_POINTS.len() - 1];
         if points > max {
             return Err(rejected(format!("support points must be from 0 to {max}")));
         }
         self.edit(slot, "Change support points", |p| {
+            let rows = supports::find_table(p, known_pairs)
+                .ok_or_else(|| rejected("no support table found"))?;
+            let row = rows
+                .iter()
+                .find(|r| r.pair == pair)
+                .ok_or_else(|| rejected("no support row for that pair"))?;
+            if row.offset != offset {
+                return Err(rejected("the support row moved since it was read"));
+            }
             let mut q = p.clone();
-            supports::set_points(&mut q, offset, points)?;
+            supports::set_points(&mut q, row.offset, points)?;
+            let others: Vec<(u32, u32, u32)> = rows
+                .iter()
+                .filter(|r| r.pair != pair)
+                .map(|r| (r.pair, r.points, r.extra))
+                .collect();
+            let known = known_pairs.clone();
             let expect = vec![
                 Self::unit_count(p)?,
                 Check::Value {
                     what: "support points",
-                    read: Box::new(move |p| {
-                        get_u32(&p.bytes, offset.checked_add(4)?)
-                            .ok()
-                            .map(i64::from)
+                    read: Box::new({
+                        let known = known.clone();
+                        move |p| {
+                            let t = supports::find_table(p, &known)?;
+                            t.iter().find(|r| r.pair == pair).map(|r| i64::from(r.points))
+                        }
                     }),
                     want: i64::from(points),
+                },
+                Check::Value {
+                    what: "other support rows unchanged",
+                    read: Box::new(move |p| {
+                        let t = supports::find_table(p, &known)?;
+                        let now: Vec<(u32, u32, u32)> = t
+                            .iter()
+                            .filter(|r| r.pair != pair)
+                            .map(|r| (r.pair, r.points, r.extra))
+                            .collect();
+                        Some(i64::from(now == others))
+                    }),
+                    want: 1,
                 },
             ];
             Ok((q.bytes, expect))

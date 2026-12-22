@@ -367,3 +367,62 @@ fn damaged_payload_never_panics() {
         run(good[..at].to_vec());
     }
 }
+
+fn support_fixture() -> Option<(TempDir, std::collections::HashSet<u32>, String)> {
+    let dir = copy_fixtures()?;
+    for (name, _) in fixture_slots() {
+        let o = common::oracle(&name);
+        if o["support_table"].is_null() {
+            continue;
+        }
+        let known = o["support_known_hashes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap() as u32)
+            .collect();
+        return Some((dir, known, name));
+    }
+    None
+}
+
+#[test]
+fn support_edit_lands_on_the_right_row() {
+    let Some((dir, known, name)) = support_fixture() else { return };
+    let mut s = Session::open(dir.path()).unwrap();
+    let a = index(&s, &name);
+    let rows = fefw_save::supports::find_table(&s.slots()[a].payload, &known).unwrap();
+    let r = rows[0].clone();
+    let pts = if r.points == 400 { 401 } else { 400 };
+    s.edit_support(a, r.offset, r.pair, &known, pts).unwrap();
+    let after = fefw_save::supports::find_table(&s.slots()[a].payload, &known).unwrap();
+    assert_eq!(after[0].points, pts);
+    assert_eq!(after[1..], rows[1..]);
+    // wrong offset for the pair is refused
+    assert!(s.edit_support(a, r.offset + 12, r.pair, &known, 0).is_err());
+    assert!(s.edit_support(a, r.offset, 0xDEAD_BEEF, &known, 0).is_err());
+}
+
+#[test]
+fn support_edit_with_stale_offset_is_refused() {
+    let Some((dir, known, name)) = support_fixture() else { return };
+    let mut s = Session::open(dir.path()).unwrap();
+    let a = index(&s, &name);
+    let rows = fefw_save::supports::find_table(&s.slots()[a].payload, &known).unwrap();
+    let r = rows[0].clone();
+    // grow a flag map: everything after it moves
+    let fm = flags::maps(&s.slots()[a].payload);
+    let (map, hash) = fm
+        .iter()
+        .find_map(|m| m.flags.iter().find(|f| !f.wide).map(|f| (m.index, f.hash)))
+        .unwrap();
+    s.edit_flag(a, map, hash, 300).unwrap();
+    let moved = fefw_save::supports::find_table(&s.slots()[a].payload, &known).unwrap();
+    let before = s.slots()[a].payload.bytes.clone();
+    if moved[0].offset == r.offset {
+        eprintln!("STALE-NOT-MOVED"); return;
+    }
+    assert!(s.edit_support(a, r.offset, r.pair, &known, 100).is_err());
+    assert_eq!(s.slots()[a].payload.bytes, before);
+    s.edit_support(a, moved[0].offset, r.pair, &known, 100).unwrap();
+}
