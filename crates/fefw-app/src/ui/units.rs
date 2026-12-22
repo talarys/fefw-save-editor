@@ -1,19 +1,29 @@
-//! The Units page: a searchable list and the detail of the selected unit.
+//! The Units page (reference page for the others): a searchable unit list on the left, the
+//! selected unit's detail on the right, built from `super::widgets`.
 use std::rc::Rc;
 
 use fefw_data::Category;
-use gpui_kit::{
-    App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
-    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
-};
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
-use gpui_kit::component::{ActiveTheme, Disableable};
+use gpui_kit::component::tab::{Tab as TabItem, TabBar};
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Icon, IconName, Sizable, h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    AnyElement, App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent,
+    ParentElement, Rems, Render, StatefulInteractiveElement, Styled, Subscription, Window, div,
+    rems,
+};
 
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
-use super::widgets::{inferred_badge, inline_error};
+use super::widgets::{
+    FormRow, VALUE_WIDTH, LIST_WIDTH, Width, content, empty_state, form_row, help_text,
+    inferred_badge, inline_error, inline_warning, page, page_header, scroll_area,
+    section, selectable_row, tag, warning_tag,
+};
 use crate::model::search::{Picker, Query, shown};
 use crate::model::stats::{clamp_stat, points_line, slider_range};
 use crate::model::state::AppState;
@@ -27,6 +37,8 @@ const STAT0: usize = 2;
 const FIELDS: usize = STAT0 + 9;
 /// HP full width on top, then the user's pairs (indices into `STAT_NAMES`).
 const STAT_ROWS: [&[usize]; 5] = [&[0], &[1, 2], &[3, 4], &[6, 7], &[8, 5]];
+/// Width of the stat name lane (fits "HP", "Str", ... at every zoom).
+const STAT_LABEL_WIDTH: Rems = Rems(2.5);
 /// Shift+arrow moves a stat by this much.
 const NUDGE: i32 = 5;
 
@@ -318,26 +330,57 @@ impl UnitsView {
         PickerView::open(window, cx, model, title, picker, None, on_pick);
     }
 
-    fn field_row(&self, idx: usize, label: &str, cx: &Context<Self>) -> impl IntoElement {
-        let f = &self.fields[idx];
-        let mut col = div().flex().flex_col().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(56.0)).child(label.to_string()))
-                .child(div().w(px(90.0)).child(Input::new(&f.input))),
-        );
-        if let Some(e) = &f.error {
-            col = col.child(inline_error(cx, e.clone()));
-        }
-        col
+    /// Ctrl+F on this page.
+    pub fn focus_search(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.search.update(cx, |i, cx| i.focus(window, cx));
     }
 
-    fn stat_cell(&self, i: usize, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The rows that match the search, in list order.
+    fn visible_rows(&self, rows: Vec<UnitRow>, cx: &App) -> Vec<UnitRow> {
+        let q = Query::parse(&self.search.read(cx).value());
+        rows.into_iter()
+            .filter(|r| {
+                q.words.iter().all(|w| {
+                    r.search_text.to_lowercase().contains(w.as_str())
+                        || format!("{:08x}", r.person).contains(w.trim_start_matches("0x"))
+                })
+            })
+            .collect()
+    }
+
+    /// Up/Down while the search box (or the list) has focus moves the selection.
+    fn step_selection(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(rows) = self.with_state(cx, |st| unit_rows(st, st.slot)) else {
+            return;
+        };
+        let rows = self.visible_rows(rows, cx);
+        if rows.is_empty() {
+            return;
+        }
+        let cur = self
+            .target
+            .and_then(|(_, p)| rows.iter().position(|r| r.person == p));
+        let next = match cur {
+            Some(i) => (i as isize + delta).clamp(0, rows.len() as isize - 1) as usize,
+            None => 0,
+        };
+        self.select(rows[next].person, window, cx);
+    }
+
+    /// One labelled number field (Level, EXP) on the form-row columns.
+    fn number_row(&self, idx: usize, label: &str, extra: Option<AnyElement>) -> FormRow {
+        let f = &self.fields[idx];
+        let control = h_flex()
+            .gap_3()
+            .child(div().w(VALUE_WIDTH).child(Input::new(&f.input)))
+            .children(extra);
+        form_row(label.to_string(), control).error(f.error.clone())
+    }
+
+    /// One stat: name, a slider bounded by its column, and the number box on a fixed lane.
+    fn stat_cell(&self, i: usize, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
         let f = &self.fields[STAT0 + i];
         let stored = d.stats[i];
-        let warn = cx.theme().warning;
         let tag = if stored < 0 {
             Some("below 0 (stored)")
         } else if i32::from(stored) > i32::from(d.level) {
@@ -362,193 +405,283 @@ impl UnitsView {
                 cx.stop_propagation();
                 this.nudge(i, delta, window, cx);
             }))
-            .child(Slider::new(&self.sliders[i]).horizontal().disabled(d.read_only));
-        let mut col = div().flex().flex_col().flex_1().min_w_0().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(40.0)).child(STAT_NAMES[i]))
-                .child(slider)
-                .child(div().w(px(70.0)).child(Input::new(&f.input))),
-        );
-        if let Some(t) = tag {
-            col = col.child(div().pl(px(48.0)).text_xs().text_color(warn).child(t));
-        }
-        if let Some(e) = &f.error {
-            col = col.child(inline_error(cx, e.clone()));
-        }
-        col.into_any_element()
+            .child(
+                Slider::new(&self.sliders[i])
+                    .horizontal()
+                    .accessibility_label(STAT_NAMES[i])
+                    .disabled(d.read_only),
+            );
+        let notes = tag
+            .map(|t| warning_tag(t).into_any_element())
+            .into_iter()
+            .chain(f.error.clone().map(|e| inline_error(cx, e).into_any_element()))
+            .collect::<Vec<_>>();
+        v_flex()
+            .flex_1()
+            .min_w_0()
+            .gap_1()
+            .child(
+                h_flex()
+                    .gap_3()
+                    .child(div().flex_none().w(STAT_LABEL_WIDTH).text_sm().child(STAT_NAMES[i]))
+                    .child(slider)
+                    .child(div().flex_none().w(VALUE_WIDTH).child(Input::new(&f.input))),
+            )
+            .when(!notes.is_empty(), |c| {
+                c.child(
+                    h_flex()
+                        .gap_2()
+                        // Under the slider: label lane plus the row gap.
+                        .pl(STAT_LABEL_WIDTH + rems(0.75))
+                        .children(notes),
+                )
+            })
+            .into_any_element()
     }
 
-    fn list(&self, rows: &[UnitRow], selected: Option<u32>, cx: &mut Context<Self>) -> impl IntoElement {
-        let q = Query::parse(&self.search.read(cx).value());
-        let mut col = div()
-            .id("unit-list")
-            .flex()
-            .flex_col()
-            .gap_1()
+    fn list(&self, rows: Vec<UnitRow>, selected: Option<u32>, cx: &mut Context<Self>) -> AnyElement {
+        let total = rows.len();
+        let rows = self.visible_rows(rows, cx);
+        let muted = cx.theme().muted_foreground;
+        let shown_n = rows.len();
+        let mut col = v_flex().gap_0p5().p_2();
+        for r in rows {
+            let person = r.person;
+            let name = div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(r.withdrawn, |d| d.text_color(muted))
+                .child(shown(&r.name));
+            col = col.child(
+                selectable_row(cx, ("unit", person as usize), selected == Some(person))
+                    .child(name)
+                    .children(r.name.inferred.then(inferred_badge))
+                    .children(r.withdrawn.then(|| tag("withdrawn")))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(rems(3.0))
+                            .text_right()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!("Lv {}", r.level)),
+                    )
+                    .on_click(cx.listener(move |this, _, window, cx| this.select(person, window, cx))),
+            );
+        }
+        if shown_n == 0 {
+            col = col.child(div().p_2().child(help_text(cx, "No units match the search.")));
+        }
+        v_flex()
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll();
-        for r in rows {
-            if !q.words.iter().all(|w| {
-                r.search_text.to_lowercase().contains(w.as_str())
-                    || format!("{:08x}", r.person).contains(w.trim_start_matches("0x"))
-            }) {
-                continue;
-            }
-            let person = r.person;
-            let mut text = format!("{}  Lv {}", shown(&r.name), r.level);
-            if r.withdrawn {
-                text.push_str("  (withdrawn)");
-            }
-            let b = Button::new(("unit", person as usize))
-                .label(text)
-                .on_click(cx.listener(move |this, _, window, cx| this.select(person, window, cx)));
-            let b = if selected == Some(person) { b.primary() } else { b };
-            col = col.child(div().flex().items_center().gap_1().child(b).children(
-                r.name.inferred.then(inferred_badge),
-            ));
-        }
-        col
+            .child(scroll_area("unit-list").child(col))
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(help_text(
+                        cx,
+                        if shown_n == total {
+                            format!("{total} units")
+                        } else {
+                            format!("{shown_n} of {total} units")
+                        },
+                    )),
+            )
+            .into_any_element()
     }
 
-    fn tab_button(&self, id: &'static str, label: &'static str, t: Tab, cx: &mut Context<Self>) -> Button {
-        let b = Button::new(id)
-            .label(label)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.tab = t;
-                cx.notify();
-            }));
-        if self.tab == t { b.primary() } else { b }
-    }
-
-    fn items_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn items_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
         let muted = cx.theme().muted_foreground;
+        let border = cx.theme().border;
         let ro = d.read_only;
-        let mut col = div().flex().flex_col().gap_1();
+        let mut table = v_flex()
+            .rounded(cx.theme().radius_lg)
+            .border_1()
+            .border_color(border)
+            .bg(cx.theme().group_box);
+        let n = d.items.len();
         for (i, it) in d.items.iter().enumerate() {
             let kind = it.kind;
-            let mut row = div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(div().w(px(380.0)).child(shown(&it.name)))
-                .child(
-                    div()
-                        .text_xs()
-                        .text_color(muted)
-                        .child(format!("{:08x}{}", it.id, if it.magic { " (kept)" } else { "" })),
-                )
-                .child(
-                    Button::new(("item-change", i))
-                        .label("Change")
-                        .disabled(ro)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            this.pick(
-                                "Change item",
-                                Picker {
-                                    cat: Category::Item,
-                                    kind,
-                                    any_type: false,
-                                },
-                                move |st, s, p, id| m::set_item(st, s, p, i, id),
-                                window,
-                                cx,
-                            )
-                        })),
-                )
-                .child(
-                    Button::new(("item-remove", i))
-                        .label("Remove")
-                        .disabled(ro)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.act(|st, s, p| m::remove_item(st, s, p, i), cx)
-                        })),
-                );
-            if it.forge > 0 {
-                row = row.child(div().text_xs().text_color(muted).child(format!("forge +{}", it.forge)));
-            }
-            col = col.child(row);
-        }
-        col.child(
-            Button::new("item-add")
-                .label("Add item")
-                .disabled(ro)
-                .on_click(cx.listener(|this, _, window, cx| {
-                    this.pick(
-                        "Add item",
-                        Picker {
-                            cat: Category::Item,
-                            kind: None,
-                            any_type: true,
-                        },
-                        m::add_item,
-                        window,
-                        cx,
+            table = table.child(
+                h_flex()
+                    .gap_3()
+                    .px_3()
+                    .py_1p5()
+                    .when(i + 1 < n, |r| r.border_b_1().border_color(border))
+                    .child(
+                        h_flex()
+                            .flex_1()
+                            .min_w_0()
+                            .gap_2()
+                            .text_sm()
+                            .child(div().min_w_0().truncate().child(shown(&it.name)))
+                            .children(it.name.inferred.then(inferred_badge)),
                     )
-                })),
-        )
-        .into_any_element()
-    }
-
-    fn classes_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let ro = d.read_only;
-        let mut col = div().flex().flex_col().gap_1().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(format!("Class: {}", shown(&d.class)))
-                .children(d.class.inferred.then(inferred_badge))
-                .child(
-                    Button::new("class-change")
-                        .label("Change class")
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(rems(4.0))
+                            .children((it.forge > 0).then(|| tag(format!("forge +{}", it.forge)))),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(rems(5.5))
+                            .text_xs()
+                            .font_family("monospace")
+                            .text_color(muted)
+                            .child(format!("{:08x}{}", it.id, if it.magic { " kept" } else { "" })),
+                    )
+                    .child(
+                        Button::new(("item-change", i))
+                            .small()
+                            .outline()
+                            .label("Change\u{2026}")
+                            .disabled(ro)
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                this.pick(
+                                    "Change item",
+                                    Picker {
+                                        cat: Category::Item,
+                                        kind,
+                                        any_type: false,
+                                    },
+                                    move |st, s, p, id| m::set_item(st, s, p, i, id),
+                                    window,
+                                    cx,
+                                )
+                            })),
+                    )
+                    .child(
+                        Button::new(("item-remove", i))
+                            .small()
+                            .ghost()
+                            .label("Remove")
+                            .disabled(ro)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.act(|st, s, p| m::remove_item(st, s, p, i), cx)
+                            })),
+                    ),
+            );
+        }
+        if n == 0 {
+            table = table.child(div().p_3().child(help_text(cx, "No items.")));
+        }
+        v_flex()
+            .gap_3()
+            .child(table)
+            .child(
+                h_flex().child(
+                    Button::new("item-add")
+                        .small()
+                        .icon(IconName::Plus)
+                        .label("Add item\u{2026}")
                         .disabled(ro)
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.pick(
-                                "Change class",
+                                "Add item",
                                 Picker {
-                                    cat: Category::Class,
+                                    cat: Category::Item,
                                     kind: None,
                                     any_type: true,
                                 },
-                                m::set_class,
+                                m::add_item,
                                 window,
                                 cx,
                             )
                         })),
                 ),
-        );
-        col = col.child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child("Changing class does not change weapons or class skills."),
-        );
-        for (name, id, a, b) in &d.classes {
-            col = col.child(div().text_sm().child(format!(
-                "{}  {:08x}  ({a}, {b})",
-                shown(name),
-                id
-            )));
-        }
-        col.into_any_element()
+            )
+            .into_any_element()
     }
 
-    fn skills_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    fn classes_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
+        let muted = cx.theme().muted_foreground;
         let ro = d.read_only;
-        let mut col = div().flex().flex_col().gap_2();
+        let mut history = v_flex().gap_1();
+        for (name, id, a, b) in &d.classes {
+            history = history.child(
+                h_flex()
+                    .gap_3()
+                    .text_sm()
+                    .child(div().flex_1().min_w_0().truncate().child(shown(name)))
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(rems(6.5))
+                            .text_xs()
+                            .font_family("monospace")
+                            .text_color(muted)
+                            .child(format!("{id:08x}")),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .w(rems(5.0))
+                            .text_right()
+                            .text_xs()
+                            .text_color(muted)
+                            .child(format!("{a}, {b}")),
+                    ),
+            );
+        }
+        section(cx, "Class")
+            .child(
+                form_row(
+                    "Current class",
+                    h_flex()
+                        .gap_3()
+                        .child(div().text_sm().child(shown(&d.class)))
+                        .children(d.class.inferred.then(inferred_badge))
+                        .child(
+                            Button::new("class-change")
+                                .small()
+                                .outline()
+                                .label("Change class\u{2026}")
+                                .disabled(ro)
+                                .on_click(cx.listener(|this, _, window, cx| {
+                                    this.pick(
+                                        "Change class",
+                                        Picker {
+                                            cat: Category::Class,
+                                            kind: None,
+                                            any_type: true,
+                                        },
+                                        m::set_class,
+                                        window,
+                                        cx,
+                                    )
+                                })),
+                        ),
+                )
+                .help("Changing class does not change weapons or class skills."),
+            )
+            .child(form_row("Class list", history).help("Read-only."))
+            .into_any_element()
+    }
+
+    fn skills_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
+        let ro = d.read_only;
+        let mut card = section(cx, "Skills");
         for (li, list) in d.skill_lists.iter().enumerate() {
             let ids: Vec<u32> = list.iter().map(|(id, _)| *id).collect();
-            let mut chips = div().flex().flex_wrap().gap_1();
+            let mut chips = h_flex().flex_wrap().gap_2();
             for (si, (_, label)) in list.iter().enumerate() {
                 let ids = ids.clone();
+                let name = shown(label);
                 chips = chips.child(
                     Button::new(("skill", li * 10_000 + si))
-                        .label(format!("{} \u{d7}", shown(label)))
+                        .small()
+                        .outline()
+                        .icon(IconName::Close)
+                        .label(name.clone())
+                        .tooltip(format!("Remove {name}"))
                         .disabled(ro)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let mut v = ids.clone();
@@ -558,187 +691,224 @@ impl UnitsView {
                 );
             }
             let ids2 = ids.clone();
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(format!("Skill list {}", li + 1))
-                    .child(chips)
-                    .child(
-                        Button::new(("skill-add", li))
-                            .label("Add skill")
-                            .disabled(ro)
-                            .on_click(cx.listener(move |this, _, window, cx| {
-                                let ids = ids2.clone();
-                                this.pick(
-                                    "Add skill",
-                                    Picker {
-                                        cat: Category::Skill,
-                                        kind: None,
-                                        any_type: true,
-                                    },
-                                    move |st, s, p, id| {
-                                        let mut v = ids.clone();
-                                        v.push(id);
-                                        m::set_skill_list(st, s, p, li, v)
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            })),
-                    ),
+            chips = chips.child(
+                Button::new(("skill-add", li))
+                    .small()
+                    .ghost()
+                    .icon(IconName::Plus)
+                    .label("Add skill\u{2026}")
+                    .disabled(ro)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        let ids = ids2.clone();
+                        this.pick(
+                            "Add skill",
+                            Picker {
+                                cat: Category::Skill,
+                                kind: None,
+                                any_type: true,
+                            },
+                            move |st, s, p, id| {
+                                let mut v = ids.clone();
+                                v.push(id);
+                                m::set_skill_list(st, s, p, li, v)
+                            },
+                            window,
+                            cx,
+                        )
+                    })),
             );
+            card = card.child(form_row(format!("Skill list {}", li + 1), chips));
         }
-        col.into_any_element()
+        card.into_any_element()
     }
 
-    fn detail(&mut self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let muted = cx.theme().muted_foreground;
-        let mut col = div().flex().flex_col().gap_2().p_2();
-        col = col.child(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .text_lg()
-                .child(shown(&d.name))
-                .children(d.name.inferred.then(inferred_badge))
-                .child(
-                    div()
-                        .text_sm()
-                        .text_color(muted)
-                        .child(format!("{}  {:08x}", shown(&d.class), d.person)),
-                ),
-        );
-        if d.duplicate {
-            col = col.child(div().text_color(cx.theme().warning).child(DUPLICATE));
-        } else if d.read_only {
-            col = col.child(div().text_color(cx.theme().warning).child(READ_ONLY));
-        }
-        if let Some(n) = &self.notice {
-            col = col.child(inline_error(cx, n.clone()));
-        }
-        col = col.child(
-            div()
-                .flex()
-                .gap_4()
-                .child(self.field_row(LEVEL, "Level", cx))
-                .child(self.field_row(EXP, "EXP", cx))
-                .child(div().text_sm().text_color(muted).child(format!("Max HP {}", d.max_hp))),
-        );
-        if d.exp_mismatch {
-            col = col.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .text_color(cx.theme().warning)
-                    .child("Level changed: EXP no longer matches. Set EXP in level (0-99) above, then")
-                    .child(
-                        Button::new("exp-set")
-                            .label("Set")
-                            .disabled(d.read_only)
-                            .on_click(cx.listener(|this, _, window, cx| this.commit(EXP, true, window, cx))),
-                    ),
-            );
-        }
+    fn stats_section(&self, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
         let budget = self.with_state(cx, |st| st.budget).unwrap_or_default();
         let (line, over) = points_line(d.points, d.level, budget);
-        let mut grid = div().flex().flex_col().gap_1();
-        for (n, row) in STAT_ROWS.iter().enumerate() {
-            let mut r = div().flex().gap_4();
-            for &i in *row {
+        let points = if over {
+            inline_error(cx, line).text_sm().into_any_element()
+        } else {
+            div()
+                .text_sm()
+                .text_color(cx.theme().muted_foreground)
+                .child(line)
+                .into_any_element()
+        };
+        let mut grid = v_flex().gap_3();
+        for row in STAT_ROWS {
+            let mut r = h_flex().items_start().gap_6();
+            for &i in row {
                 r = r.child(self.stat_cell(i, d, cx));
-            }
-            if n == STAT_ROWS.len() - 1 {
-                let can_reset = !d.read_only && d.baseline.is_some_and(|b| b != d.stats);
-                r = r.child(
-                    Button::new("stats-reset")
-                        .label("Reset to loaded")
-                        .disabled(!can_reset)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.act(m::reset_stats, cx)
-                        })),
-                );
             }
             grid = grid.child(r);
         }
-        col = col
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_between()
-                    .child(div().text_lg().child("Stats"))
-                    .child(div().text_color(if over { cx.theme().danger } else { muted }).child(line)),
-            )
+        let can_reset = !d.read_only && d.baseline.is_some_and(|b| b != d.stats);
+        section(cx, "Stats")
+            .aside(points)
             .child(grid)
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(muted)
-                    .child("Stats are gains on top of class and personal bases."),
+            .footer(
+                h_flex()
+                    .gap_4()
+                    .child(div().flex_1().min_w_0().child(
+                        "Gains on top of class and personal bases; the slider maximum is the level.",
+                    ))
+                    .child(
+                        Button::new("stats-reset")
+                            .small()
+                            .outline()
+                            .label("Reset to loaded")
+                            .tooltip("Put the 9 stats back to the last loaded or saved values")
+                            .disabled(!can_reset)
+                            .on_click(cx.listener(|this, _, _, cx| this.act(m::reset_stats, cx))),
+                    ),
             )
-            .child(div().text_xs().text_color(muted).child(match d.growth_seed {
-                Some(s) => format!("Growth seed {s:08x} (read-only)"),
-                None => "Growth seed: none (read-only)".to_string(),
-            }))
+            .into_any_element()
+    }
+
+    fn detail(&mut self, d: &UnitDetail, cx: &mut Context<Self>) -> AnyElement {
+        let mut body = content(Width::Wide);
+        if d.duplicate {
+            body = body.child(inline_warning(cx, DUPLICATE).text_sm());
+        } else if d.read_only {
+            body = body.child(inline_warning(cx, READ_ONLY).text_sm());
+        }
+        if let Some(n) = &self.notice {
+            body = body.child(inline_error(cx, n.clone()).text_sm());
+        }
+        let exp_set = d.exp_mismatch.then(|| {
+            Button::new("exp-set")
+                .small()
+                .label("Set")
+                .disabled(d.read_only)
+                .on_click(cx.listener(|this, _, window, cx| this.commit(EXP, true, window, cx)))
+                .into_any_element()
+        });
+        let facts = format!(
+            "Max HP {} \u{b7} growth seed {}",
+            d.max_hp,
+            match d.growth_seed {
+                Some(s) => format!("{s:08x} (read-only)"),
+                None => "none (read-only)".to_string(),
+            }
+        );
+        let level = section(cx, "Level")
+            .aside(help_text(cx, facts).text_sm())
+            .child(self.number_row(LEVEL, "Level", None))
             .child(
-                div()
-                    .flex()
-                    .gap_1()
-                    .child(self.tab_button("tab-items", "Items", Tab::Items, cx))
-                    .child(self.tab_button("tab-classes", "Classes", Tab::Classes, cx))
-                    .child(self.tab_button("tab-skills", "Skills", Tab::Skills, cx)),
-            );
-        col = col.child(match self.tab {
+                self.number_row(EXP, "EXP in level", exp_set)
+                    .help("0 to 99; 100 EXP is one level.")
+                    .warning(d.exp_mismatch.then_some(
+                        "Level changed: EXP no longer matches. Type the EXP for this level (0-99) and press Enter or Set.",
+                    )),
+            )
+;
+        let tab_ix = match self.tab {
+            Tab::Items => 0,
+            Tab::Classes => 1,
+            Tab::Skills => 2,
+        };
+        let tabs = TabBar::new("unit-tabs")
+            .underline()
+            .selected_index(tab_ix)
+            .on_click(cx.listener(|this, ix: &usize, _, cx| {
+                this.tab = match ix {
+                    0 => Tab::Items,
+                    1 => Tab::Classes,
+                    _ => Tab::Skills,
+                };
+                cx.notify();
+            }))
+            .child(TabItem::new().label("Items"))
+            .child(TabItem::new().label("Classes"))
+            .child(TabItem::new().label("Skills"));
+        let tab_body = match self.tab {
             Tab::Items => self.items_tab(d, cx),
             Tab::Classes => self.classes_tab(d, cx),
             Tab::Skills => self.skills_tab(d, cx),
-        });
-        div()
-            .id("unit-detail")
-            .flex_1()
-            .min_h_0()
-            .overflow_y_scroll()
-            .child(col)
+        };
+        body = body
+            .child(level)
+            .child(self.stats_section(d, cx))
+            .child(v_flex().gap_3().child(tabs).child(tab_body));
+
+        let mut status = h_flex().gap_2();
+        if d.name.inferred {
+            status = status.child(inferred_badge());
+        }
+        if d.read_only {
+            status = status.child(tag("read-only"));
+        }
+        page(cx)
+            .child(page_header(
+                cx,
+                shown(&d.name),
+                Some(format!("{} \u{b7} Lv {} \u{b7} {:08x}", shown(&d.class), d.level, d.person).into()),
+                status,
+            ))
+            .child(scroll_area("unit-detail").child(body))
             .into_any_element()
     }
 }
 
 impl Render for UnitsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let border = cx.theme().border;
         let Some(rows) = self.with_state(cx, |st| unit_rows(st, st.slot)) else {
-            return div().p_4().child("No save is open").into_any_element();
+            return page(cx)
+                .child(empty_state(cx, IconName::FolderOpen, "No save open", "Open a save folder to edit units."))
+                .into_any_element();
         };
         let selected = self.target.map(|t| t.1);
         let detail = self
             .target
             .and_then(|(s, p)| self.with_state(cx, |st| unit_detail(st, s, p)).flatten());
-        let left = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_2()
-            .w(px(300.0))
+        let list_pane = v_flex()
+            .flex_none()
+            .w(LIST_WIDTH)
             .h_full()
             .border_r_1()
-            .border_color(border)
-            .child(Input::new(&self.search))
-            .child(self.list(&rows, selected, cx));
+            .border_color(cx.theme().border)
+            .capture_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                if k.modifiers.shift || k.modifiers.control || k.modifiers.alt {
+                    return;
+                }
+                let delta = match k.key.as_str() {
+                    "down" => 1,
+                    "up" => -1,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                this.step_selection(delta, window, cx);
+            }))
+            .child(
+                div()
+                    .flex_none()
+                    .p_3()
+                    .border_b_1()
+                    .border_color(cx.theme().border)
+                    .child(
+                        Input::new(&self.search)
+                            .prefix(Icon::new(IconName::Search).size_4().text_color(cx.theme().muted_foreground))
+                            .cleanable(true),
+                    ),
+            )
+            .child(self.list(rows, selected, cx));
         let right = match detail {
             Some(d) => self.detail(&d, cx),
-            None => div()
-                .p_4()
-                .child(SharedString::from("No unit selected"))
+            None => page(cx)
+                .child(empty_state(
+                    cx,
+                    IconName::User,
+                    "No unit selected",
+                    "Pick a unit in the list to edit its level, stats, items, class and skills.",
+                ))
                 .into_any_element(),
         };
-        div()
+        h_flex()
+            .items_stretch()
             .size_full()
-            .flex()
-            .child(left)
+            .bg(cx.theme().background)
+            .child(list_pane)
             .child(div().flex_1().min_w_0().flex().flex_col().child(right))
             .into_any_element()
     }
