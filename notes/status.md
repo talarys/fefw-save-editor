@@ -1,6 +1,6 @@
 # Status
 
-2026-12-20
+2026-12-22
 
 ## Decided
 - Rust + gpui (gpui 0.3.0, gpui-component 1.0.0), user's choice over iced.
@@ -10,8 +10,18 @@
 ## Plan position
 1. Study reference and saves: done.
 2. Design doc: approved 2026-12-20.
-3. Plans: plan 1 (save engine) written, awaiting user review. Plans 2 (name tables) and 3 (gpui app) follow.
-4. Build: one worker at a time (user's quota note, 2026-12-20).
+3. Plans: plan 1 (save engine) approved. Plans 2 (name tables) and 3 (gpui app) follow.
+4. Building plan 1 on branch `plan-1-save-engine`: tasks 1-5 done (container, checker, object tree, player, units).
+   Tasks 6-8 (convoy, flags, supports) and the tree stack fix done 2026-12-22. Task 9 (session: undo,
+   verification, backups, safe writes) done 2026-12-22. Whole-branch review fixes done 2026-12-22 (60 tests). Next: plan 2.
+   Detailed ledger: `.superpowers/sdd/2026-12-20-plan-1-save-engine/progress.md` (git-ignored).
 
 ## Pending
-- User review of plan 1.
+- Whole-branch review of plan 1, then write plan 2 (name tables).
+- Reference clone now at the session scratchpad; the oracle's default path in tools/oracle/run.ps1 is stale (pass -Reference; the reference sources sit at the repo root, not in src).
+
+## Review follow-ups (plan 1)
+- Deferred: position-keyed edit addressing (units/flags addressed by payload position); fuzz tests for `Tree::read` and the edit paths.
+- `fix_embedded_hashes` still scans the whole payload for the save magic (only the byte-for-byte read-back check guards it); restricting it to tree-known embedded saves needs the tree in `SlotFile::to_bytes`.
+- Level edit leaves the raw EXP total untouched, as the reference does (`set_level` writes only the level byte), so "EXP in level" shifts when the level changes. Left as is on purpose; the UI should show/offer EXP re-set after a level change.
+- `Session::edit_support` now takes the pair hash and the known-pairs set besides the offset.

@@ -3,3 +3,5 @@
 *.bak
 *.bak[0-9]*
 names-*.bin
+/.superpowers/
+/tools/oracle/.venv/

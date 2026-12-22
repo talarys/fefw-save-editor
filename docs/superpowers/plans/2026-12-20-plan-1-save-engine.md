@@ -150,10 +150,11 @@ This is plan 1 of 3. Plan 2: name tables (`fefw-data`). Plan 3: the gpui app. Ea
 - Consumes: `Payload`, `Tree` (Task 3).
 - Produces:
   - `units::Item { id: u32, extra: Option<[u8; 8]>, magic: bool }` (tag `0x41` = plain 5 bytes, `0x61` = forged 13 bytes)
-  - `units::Unit { start, end, flags: u16, person: u32, class: u32, level: u8, exp: u32, hp: u32, max_hp: u32, stats: [i16; 9], masteries: Vec<(u8, u16)>, classes: Vec<(u32, u8, u8)>, items: Vec<Item>, skill_lists: Vec<Vec<u32>>, growth_seed: Option<u32>, withdrawn: bool }` — field meanings and widths as the oracle reports them (port `SaveUnit.read`, `fefw_layer._record`, and withdrawn detection from `fefw_layer.find_units` → `unit_entries.pool_groups` kind 5)
+  - `units::Unit { start, end, flags: u16, person: u32, class: u32, level: u8, exp: u32, max_hp: u32, stats: [i16; 9], masteries: Vec<(u8, u16)>, classes: Vec<(u32, u8, u8)>, items: Vec<Item>, skill_lists: Vec<Vec<u32>>, growth_seed: Option<u32>, withdrawn: bool }` — field meanings and widths as the oracle reports them (port `SaveUnit.read`, `fefw_layer._record`, and withdrawn detection from `fefw_layer.find_units` → `unit_entries.pool_groups` kind 5)
   - `units::list(&Payload) -> Result<Vec<Unit>>` (party units in `UnitPool` order, then withdrawn ones)
-  - `units::UnitEdit` enum: `Level(u8)`, `Exp(u32)`, `Hp(u32)`, `MaxHp(u32)`, `Stat(usize, i16)`, `Class(u32)`, `Classes(Vec<(u32,u8,u8)>)`, `Items(Vec<Item>)`, `SkillList(usize, Vec<u32>)`
+  - `units::UnitEdit` enum: `Level(u8)`, `Exp(u32)`, `Stat(usize, i16)`, `Class(u32)`, `Classes(Vec<(u32,u8,u8)>)`, `Items(Vec<Item>)`, `SkillList(usize, Vec<u32>)`
   - `units::apply(&Payload, unit_start: usize, UnitEdit) -> Result<Vec<u8>>` — returns the new payload bytes; refuses withdrawn units with `Rejected("withdrawn units are read-only")`. In-place edits patch bytes; `Classes` uses `with_lists`, `Items` uses `with_items`, `SkillList` uses `with_skill_list`, all through `Tree::replace_content`.
+- HP: no current HP is stored outside battle. `stats[0]` is HP gained; `max_hp` is the u32 at `+64` (the oracle's `max_hp`; its `hp` key is the same u16 and `u16_at_66` is 0). `Stat(0, v)` also moves `max_hp` by the same delta, so max HP stays base + HP gained.
 - EXP: the stored value is a running total `(level − 1) × 100 + exp_in_level`. The engine stores and returns the raw value; `units::exp_in_level(&Unit) -> u32` and `units::raw_exp(level, in_level) -> u32` convert. Confirm the formula against the oracle (`exp_in_level` of each unit is 0–99).
 
 - [ ] **Step 1: Write the failing tests:**
@@ -177,10 +178,10 @@ This is plan 1 of 3. Plan 2: name tables (`fefw-data`). Plan 3: the gpui app. Ea
   - `convoy::Slot { qty: u16, item: Option<Item> }`
   - `convoy::Convoy { at: usize, slots: Vec<Slot> }`; `convoy::read(&Payload) -> Result<Option<Convoy>>` (port `convoy_at` + `convoy_read`: the first node inside `Transporter` that passes `is_convoy`)
   - `convoy::write(&Payload, &Convoy) -> Result<Vec<u8>>` (port `convoy_write`; a slot with `qty == 0` or no item is written as empty; quantity 0–65535)
-  - `convoy::EXPECTED_SLOTS: usize = 1329`; `Convoy::is_damaged(&self) -> bool` = `slots.len() != 1329`. (Whether an item sits in its own slot needs item data; that check comes with plan 2.)
+  - The slot count is not fixed: it equals the game's item count, which mods change (this PC's `Auto` has 1333; some slots have no convoy at all). `write` refuses a slot list whose length differs from the convoy as read (`Rejected`). Detecting a damaged list needs item data and comes with plan 2.
 - The engine does not decide which slot an item goes in; the caller passes the full slot list. Item-kind rules (own slot, per-copy items, materials) live in the app with the name tables.
 
-- [ ] **Step 1: Write the failing tests:** `convoy_matches_oracle` (every fixture with a convoy); `convoy_set_quantity` (change one non-empty slot's qty, write, re-read: only that slot differs); `convoy_fill_empty_slot_grows` (put a plain item in an empty slot, write, re-read: slot count still 1329, units unchanged); `convoy_clear_slot_shrinks`; `convoy_rejects_bad_qty` is enforced by type (`u16`), so instead test that writing 1328 slots is refused with `Rejected` unless the convoy was already damaged.
+- [ ] **Step 1: Write the failing tests:** `convoy_matches_oracle` (every fixture with a convoy); `convoy_set_quantity` (change one non-empty slot's qty, write, re-read: only that slot differs); `convoy_fill_empty_slot_grows` (put a plain item in an empty slot, write, re-read: slot count still 1329, units unchanged); `convoy_clear_slot_shrinks`; `convoy_rejects_resize`: writing one slot fewer than read is refused with `Rejected`.
 - [ ] **Step 2: Run** → FAIL. **Step 3: Implement.** **Step 4: Run** → PASS, clippy clean.
 - [ ] **Step 5: Commit** with message `Add convoy reading and writing`.
 
@@ -237,7 +238,7 @@ This is plan 1 of 3. Plan 2: name tables (`fefw-data`). Plan 3: the gpui app. Ea
   - `session::Session::open(dir: &Path) -> Result<Session>` (loads every slot file except `*.bak*`, `Global`, folders; slots that fail to read are listed in `Session::errors` with their message, not fatal)
   - `Session::slots(&self) -> &[Slot]`
   - `Session::edit(&mut self, slot: usize, label: &str, f: impl FnOnce(&Payload) -> Result<(Vec<u8>, Expect)>) -> Result<()>` — runs the edit, re-parses the result with `Payload::parse` and `Tree::read`, checks `Expect`, and only then replaces the payload, pushes `(slot, old bytes, label)` onto the undo stack and clears redo
-  - `session::Expect` = a list of checks the edit declares: `UnitCount(usize)`, `ConvoySlots(usize)`, `FlagCount{map, count}`, `Value{what: &'static str, read: fn(&Payload)->Option<i64>, want: i64}` (a `Vec<Check>`; edits in Tasks 4–8 are wrapped by small helpers in `session.rs` such as `edit_wallet`, `edit_unit`, `edit_convoy`, `edit_flag`, `edit_support`, each building its own `Expect`)
+  - `session::Expect` = a list of checks the edit declares: `UnitCount(usize)`, `FlagCount{map, count}`, `Value{what: &'static str, read: fn(&Payload)->Option<i64>, want: i64}` (a `Vec<Check>`; edits in Tasks 4–8 are wrapped by small helpers in `session.rs` such as `edit_wallet`, `edit_unit`, `edit_convoy`, `edit_flag`, `edit_support`, each building its own `Expect`)
   - `Session::undo(&mut self) -> Option<String>` / `redo` (returns the label); one history across all slots
   - `Session::changed_on_disk(&self) -> Vec<usize>` (stamp differs); `Session::reload_unedited(&mut self) -> Result<Vec<usize>>`
   - `Session::save(&mut self, overwrite_newer: bool) -> Result<SaveReport>` — for each dirty slot: if its disk stamp changed and `overwrite_newer` is false → `Err(Rejected)` naming the slots; else build `to_bytes`, verify with `SlotFile::read` + `Payload::parse` + `Tree::read`, make the backup, write to `<name>.tmp` in the same folder, rename over the slot, update the stamp, clear `dirty`. `SaveReport { saved: Vec<(String, Option<String>)> }` (slot, backup file name)
