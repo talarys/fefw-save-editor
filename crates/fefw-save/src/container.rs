@@ -60,9 +60,15 @@ impl SlotFile {
         Ok(SlotFile { header, payload })
     }
 
-    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+    /// The payload as `to_bytes` writes it: embedded-save checksums recomputed.
+    pub fn hashed_payload(&self) -> Vec<u8> {
         let mut payload = self.payload.clone();
         fix_embedded_hashes(&mut payload);
+        payload
+    }
+
+    pub fn to_bytes(&self) -> Result<Vec<u8>> {
+        let payload = self.hashed_payload();
         let frame = zstd::bulk::compress(&payload, ZSTD_LEVEL)
             .map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?;
         let mut out = vec![0u8; FRAME_AT + frame.len()];

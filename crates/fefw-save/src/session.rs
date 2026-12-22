@@ -359,7 +359,8 @@ impl Session {
             let back = SlotFile::read(&bytes)?;
             let p = Payload::parse(back.payload.clone())?;
             Tree::read(&p.bytes)?;
-            if p.bytes.len() != s.payload.bytes.len() {
+            // the file must hold exactly the edited payload (plus recomputed embedded hashes)
+            if back.payload != file.hashed_payload() {
                 return Err(SaveError::Corrupt(format!(
                     "{}: the written file reads back differently",
                     s.name

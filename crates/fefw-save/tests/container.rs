@@ -51,3 +51,14 @@ fn rejects_damage() {
 
     assert!(matches!(SlotFile::read(b"hello"), Err(SaveError::NotASave)));
 }
+
+#[test]
+fn hashed_payload_is_what_is_written() {
+    for (name, raw) in fixture_slots() {
+        let f = SlotFile::read(&raw).unwrap();
+        // an unedited save already carries correct embedded hashes
+        assert_eq!(f.hashed_payload(), f.payload, "{name}");
+        let back = SlotFile::read(&f.to_bytes().unwrap()).unwrap();
+        assert_eq!(back.payload, f.hashed_payload(), "{name}");
+    }
+}
