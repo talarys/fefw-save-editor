@@ -1,9 +1,9 @@
 //! The Settings page.
-use gpui::{Context, IntoElement, ParentElement, Styled, div, px};
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::Input;
-use gpui_component::switch::Switch;
-use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit::{Context, IntoElement, ParentElement, Styled, div, px};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::Input;
+use gpui_kit::component::switch::Switch;
+use gpui_kit::component::{ActiveTheme, Disableable};
 
 use super::shell::Shell;
 use super::widgets::inline_error;

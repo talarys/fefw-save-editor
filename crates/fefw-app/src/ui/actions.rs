@@ -1,5 +1,5 @@
 //! Keyboard actions and their bindings.
-use gpui::{App, KeyBinding, actions};
+use gpui_kit::{App, KeyBinding, actions};
 
 actions!(fefw, [Save, Undo, Redo, Find, NextPage, Reload]);
 

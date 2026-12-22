@@ -1,13 +1,13 @@
 //! The Flags page: a searchable, scrolling table of every flag with an inline value editor.
 use std::rc::Rc;
 
-use gpui::{
+use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px, uniform_list,
 };
-use gpui_component::ActiveTheme;
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
 use super::widgets::{inferred_badge, inline_error};

@@ -2,14 +2,14 @@
 use std::rc::Rc;
 
 use fefw_data::Category;
-use gpui::{
+use gpui_kit::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
     Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::slider::{Slider, SliderEvent, SliderState};
-use gpui_component::{ActiveTheme, Disableable};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::slider::{Slider, SliderEvent, SliderState};
+use gpui_kit::component::{ActiveTheme, Disableable};
 
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
@@ -334,7 +334,7 @@ impl UnitsView {
         col
     }
 
-    fn stat_cell(&self, i: usize, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn stat_cell(&self, i: usize, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let f = &self.fields[STAT0 + i];
         let stored = d.stats[i];
         let warn = cx.theme().warning;
@@ -424,7 +424,7 @@ impl UnitsView {
         if self.tab == t { b.primary() } else { b }
     }
 
-    fn items_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn items_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let muted = cx.theme().muted_foreground;
         let ro = d.read_only;
         let mut col = div().flex().flex_col().gap_1();
@@ -493,7 +493,7 @@ impl UnitsView {
         .into_any_element()
     }
 
-    fn classes_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn classes_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let muted = cx.theme().muted_foreground;
         let ro = d.read_only;
         let mut col = div().flex().flex_col().gap_1().child(
@@ -538,7 +538,7 @@ impl UnitsView {
         col.into_any_element()
     }
 
-    fn skills_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn skills_tab(&self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let ro = d.read_only;
         let mut col = div().flex().flex_col().gap_2();
         for (li, list) in d.skill_lists.iter().enumerate() {
@@ -593,7 +593,7 @@ impl UnitsView {
         col.into_any_element()
     }
 
-    fn detail(&mut self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn detail(&mut self, d: &UnitDetail, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let muted = cx.theme().muted_foreground;
         let mut col = div().flex().flex_col().gap_2().p_2();
         col = col.child(

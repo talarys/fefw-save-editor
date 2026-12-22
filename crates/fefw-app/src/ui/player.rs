@@ -1,11 +1,11 @@
 //! The Player page: route header, wallet fields and run settings.
-use gpui::{
+use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
     div, px,
 };
-use gpui_component::{ActiveTheme, Disableable};
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme, Disableable};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
 use super::widgets::inline_error;
@@ -84,7 +84,7 @@ impl PlayerPage {
         }
     }
 
-    fn view(&self, cx: &gpui::App) -> Option<(usize, PlayerView)> {
+    fn view(&self, cx: &gpui_kit::App) -> Option<(usize, PlayerView)> {
         self.model
             .read(cx)
             .state

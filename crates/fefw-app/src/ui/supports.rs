@@ -1,12 +1,12 @@
 //! The Supports page: pairs with their level and points, the points editor and the
 //! recorded conversations (view only).
-use gpui::{
+use gpui_kit::{
     AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px, uniform_list,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::ActiveTheme;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::ActiveTheme;
 
 use super::shell::{AppModel, Page};
 use super::widgets::{inferred_badge, inline_error};
@@ -63,7 +63,7 @@ impl SupportsView {
         self.search.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    fn data(&self, cx: &gpui::App) -> Option<(usize, SupportView)> {
+    fn data(&self, cx: &gpui_kit::App) -> Option<(usize, SupportView)> {
         self.model
             .read(cx)
             .state
@@ -151,7 +151,7 @@ fn pair_title(r: &SupportRow) -> String {
     }
 }
 
-fn chip(cx: &gpui::App, t: &Talk) -> impl IntoElement {
+fn chip(cx: &gpui_kit::App, t: &Talk) -> impl IntoElement {
     let text = format!("{} {}", t.rank, if t.seen { "seen" } else { "not seen" });
     let mut d = div().flex().gap_1().px_2().border_1().border_color(cx.theme().border).child(text);
     if !t.seen {

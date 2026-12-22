@@ -2,13 +2,13 @@
 use std::rc::Rc;
 
 use fefw_data::Category;
-use gpui::{
+use gpui_kit::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px, uniform_list,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme, Disableable, WindowExt};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme, Disableable, WindowExt};
 use std::collections::HashSet;
 
 use super::picker::{OnPick, PickerView};

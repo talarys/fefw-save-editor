@@ -3,14 +3,14 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use fefw_data::{Names, Sources};
-use gpui::{
+use gpui_kit::{
     App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
     PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{InputEvent, InputState};
-use gpui_component::theme::ThemeMode;
-use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::theme::ThemeMode;
+use gpui_kit::component::{ActiveTheme, Disableable, Theme, WindowExt};
 
 use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
@@ -846,7 +846,7 @@ impl Render for Shell {
                     .px_3()
                     .py_1()
                     .bg(cx.theme().warning)
-                    .text_color(gpui::black())
+                    .text_color(cx.theme().warning_foreground)
                     .child(div().flex_1().child(text))
                     .children(button),
             );

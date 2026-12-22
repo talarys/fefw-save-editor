@@ -2,14 +2,14 @@
 use std::rc::Rc;
 
 use fefw_data::Category;
-use gpui::{
+use gpui_kit::{
     App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
     StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
-use gpui_component::button::Button;
-use gpui_component::checkbox::Checkbox;
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::{ActiveTheme, WindowExt};
+use gpui_kit::component::button::Button;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme, WindowExt};
 
 use super::shell::AppModel;
 use super::widgets::{inferred_badge, inline_error};
