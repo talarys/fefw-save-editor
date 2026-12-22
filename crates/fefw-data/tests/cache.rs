@@ -103,6 +103,12 @@ fn store_load_round_trip() {
         "names-0000000000000007.bin"
     );
     assert!(!cdir.join("names-0000000000000007.bin.tmp").exists());
+    // a temp file left by a crashed run is cleaned up by the next store
+    let stale = cdir.join("names-0000000000000007.4242.tmp");
+    std::fs::write(&stale, b"half").unwrap();
+    cache::store(&cdir, 7, &t).unwrap();
+    assert!(!stale.exists());
+    assert_eq!(names_files(&cdir), 1);
     // storing another key removes the first file
     cache::store(&cdir, 9, &t).unwrap();
     assert_eq!(names_files(&cdir), 1);
