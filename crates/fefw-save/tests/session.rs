@@ -426,3 +426,39 @@ fn support_edit_with_stale_offset_is_refused() {
     assert_eq!(s.slots()[a].payload.bytes, before);
     s.edit_support(a, moved[0].offset, r.pair, &known, 100).unwrap();
 }
+
+#[test]
+fn text_check_mismatch_is_refused() {
+    let Some(dir) = copy_fixtures() else { return };
+    let mut s = Session::open(dir.path()).unwrap();
+    let a = index(&s, "Auto");
+    let orig = s.slots()[a].payload.bytes.clone();
+    let g = gold(&s, a);
+    let r = s.edit(a, "gold", |p| {
+        let mut q = p.clone();
+        let w = player::wallet(p).unwrap();
+        player::set_wallet(&mut q, Wallet { gold: g + 5, ..w })?;
+        let check = Check::Text {
+            what: "wallet",
+            read: Box::new(|p| player::wallet(p).map(|w| format!("{w:?}"))),
+            want: "something else".to_string(),
+        };
+        Ok((q.bytes, vec![check]))
+    });
+    assert!(matches!(r, Err(SaveError::Rejected(_))), "{r:?}");
+    assert_eq!(s.slots()[a].payload.bytes, orig);
+}
+
+#[test]
+fn list_edits_are_compared_in_full() {
+    let Some(dir) = copy_fixtures() else { return };
+    let mut s = Session::open(dir.path()).unwrap();
+    let a = index(&s, "Auto");
+    let u = units::list(&s.slots()[a].payload).unwrap()[0].clone();
+    let mut items = u.items.clone();
+    items.reverse();
+    s.edit_unit(a, u.start, UnitEdit::Items(items.clone())).unwrap();
+    let v = units::list(&s.slots()[a].payload).unwrap();
+    let v = v.iter().find(|x| x.start == u.start).unwrap();
+    assert_eq!(v.items, items);
+}

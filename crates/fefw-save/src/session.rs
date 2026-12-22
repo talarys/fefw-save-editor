@@ -125,6 +125,12 @@ impl Slot {
 
 /// One check an edit declares about its result.
 pub enum Check {
+    /// A whole value (a list, say) read back must print the same as the requested one.
+    Text {
+        what: &'static str,
+        read: TextReader,
+        want: String,
+    },
     UnitCount(usize),
     FlagCount {
         map: usize,
@@ -140,11 +146,24 @@ pub enum Check {
 pub type Expect = Vec<Check>;
 
 /// Reads one value back from an edited payload.
+pub type TextReader = Box<dyn Fn(&Payload) -> Option<String>>;
+
 pub type Reader = Box<dyn Fn(&Payload) -> Option<i64>>;
 
 impl Check {
     fn verify(&self, p: &Payload) -> Result<()> {
+        if let Check::Text { what, read, want } = self {
+            let got = read(p);
+            return if got.as_deref() == Some(want.as_str()) {
+                Ok(())
+            } else {
+                Err(SaveError::Rejected(format!(
+                    "edit check failed: {what} read back differently than requested"
+                )))
+            };
+        }
         let (what, got, want) = match self {
+            Check::Text { .. } => return Ok(()), // handled above
             Check::UnitCount(n) => (
                 "unit count",
                 units::list(p).ok().map(|u| u.len() as i64),
@@ -421,8 +440,22 @@ impl Session {
         self.edit(slot, "Change difficulty and mode", |p| {
             let mut q = p.clone();
             player::set_settings(&mut q, st)?;
+            let copies = player::settings_offsets(p)?.len();
+            let want = vec![(st.mode, st.difficulty); copies];
             let expect = vec![
                 Self::unit_count(p)?,
+                Check::Text {
+                    what: "mode and difficulty in every copy",
+                    read: Box::new(|p| {
+                        let offs = player::settings_offsets(p).ok()?;
+                        let v: Option<Vec<(u8, u8)>> = offs
+                            .iter()
+                            .map(|&o| Some((*p.bytes.get(o)?, *p.bytes.get(o + 1)?)))
+                            .collect();
+                        Some(format!("{:?}", v?))
+                    }),
+                    want: format!("{want:?}"),
+                },
                 Check::Value {
                     what: "mode",
                     read: Box::new(|p| player::settings(p).map(|s| i64::from(s.mode))),
@@ -484,26 +517,34 @@ impl Session {
                     read: field(|u| Some(i64::from(u.class))),
                     want: i64::from(*v),
                 },
-                UnitEdit::Classes(cl) => Check::Value {
-                    what: "class list length",
-                    read: field(|u| Some(u.classes.len() as i64)),
-                    want: cl.len() as i64,
+                UnitEdit::Classes(cl) => Check::Text {
+                    what: "class list",
+                    read: Box::new(move |p| {
+                        let all = units::list(p).ok()?;
+                        let u = all.iter().find(|u| u.start == unit_start)?;
+                        Some(format!("{:?}", u.classes))
+                    }),
+                    want: format!("{cl:?}"),
                 },
-                UnitEdit::Items(items) => Check::Value {
-                    what: "item count",
-                    read: field(|u| Some(u.items.len() as i64)),
-                    want: items.len() as i64,
+                UnitEdit::Items(items) => Check::Text {
+                    what: "item list",
+                    read: Box::new(move |p| {
+                        let all = units::list(p).ok()?;
+                        let u = all.iter().find(|u| u.start == unit_start)?;
+                        Some(format!("{:?}", u.items))
+                    }),
+                    want: format!("{items:?}"),
                 },
                 UnitEdit::SkillList(i, ids) => {
                     let i = *i;
-                    Check::Value {
-                        what: "skill list length",
+                    Check::Text {
+                        what: "skill list",
                         read: Box::new(move |p| {
                             let all = units::list(p).ok()?;
                             let u = all.iter().find(|u| u.start == unit_start)?;
-                            u.skill_lists.get(i).map(|l| l.len() as i64)
+                            u.skill_lists.get(i).map(|l| format!("{l:?}"))
                         }),
-                        want: ids.len() as i64,
+                        want: format!("{ids:?}"),
                     }
                 }
             };
@@ -516,34 +557,12 @@ impl Session {
     pub fn edit_convoy(&mut self, slot: usize, c: &Convoy) -> Result<()> {
         self.edit(slot, "Edit convoy", |p| {
             let bytes = convoy::write(p, c)?;
-            let filled = |c: &Convoy| {
-                let f: Vec<&convoy::Slot> = c
-                    .slots
-                    .iter()
-                    .filter(|s| s.qty > 0 && s.item.is_some())
-                    .collect();
-                (
-                    f.len() as i64,
-                    f.iter().map(|s| i64::from(s.qty)).sum::<i64>(),
-                )
-            };
-            let (n, total) = filled(c);
             let expect = vec![
                 Self::unit_count(p)?,
-                Check::Value {
-                    what: "convoy slot count",
-                    read: Box::new(|p| Some(convoy::read(p).ok()??.slots.len() as i64)),
-                    want: c.slots.len() as i64,
-                },
-                Check::Value {
-                    what: "filled convoy slots",
-                    read: Box::new(move |p| Some(filled(&convoy::read(p).ok()??).0)),
-                    want: n,
-                },
-                Check::Value {
-                    what: "convoy total quantity",
-                    read: Box::new(move |p| Some(filled(&convoy::read(p).ok()??).1)),
-                    want: total,
+                Check::Text {
+                    what: "convoy slots (quantity, item and forge data)",
+                    read: Box::new(|p| Some(format!("{:?}", convoy::read(p).ok()??.slots))),
+                    want: format!("{:?}", c.slots),
                 },
             ];
             Ok((bytes, expect))
