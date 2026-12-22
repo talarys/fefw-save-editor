@@ -745,7 +745,7 @@ impl Shell {
                 }
             }
             dialog
-                .w(rems(30.0).to_pixels(window.rem_size()))
+                .w(rems(33.0).to_pixels(window.rem_size()))
                 .title(div().font_semibold().child("Open slot"))
                 .child(list)
         });
