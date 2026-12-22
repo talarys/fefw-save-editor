@@ -37,3 +37,4 @@ Save editor for Fire Emblem: Fortune's Weave (PC recomp `fefw-recomp`), in Rust 
 - The repo is public: no dump data, generated name tables, or mod names/text in tracked files, tests or commit messages.
 - The user tests the UI by hand with `notes/ui-checklist.md`; don't drive it with clicks or screenshots, a short smoke run is enough.
 - Page logic goes in `crates/fefw-app/src/model` with tests in `crates/fefw-app/tests`; the end-to-end test is `tests/e2e.rs`.
+- **Light process for UI-only changes.** Changes to layout, wording and views get no written design or plan and no reviewer pass: agree the behavior in chat, then one worker builds a whole page, with tests on the model rules only and a short smoke run. Anything that can change what is written to a save (engine, edit rules, save flow, convoy and stat rules) keeps the full process: design, plan, tests, and a review before merge.
