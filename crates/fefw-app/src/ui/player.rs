@@ -10,7 +10,7 @@ use gpui_kit::component::input::{InputEvent, InputState};
 use super::shell::{AppModel, Page};
 use super::widgets::{
     VALUE_WIDTH, Width, content, empty_state, form_row, inline_error, inline_warning, page,
-    page_header, scroll_area, section, wheel_number,
+    page_header, scroll_area, section, number_box,
 };
 use crate::model::player::{
     DIFFICULTIES, MODES, PlayerView, SETTINGS_NOTE, SettingsField, WalletField, options,
@@ -248,14 +248,10 @@ impl PlayerPage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let n = &self.nums[i];
-        let view = cx.entity().downgrade();
-        let range = if i == 3 { 0..=255 } else { 0..=i64::from(u32::MAX) };
         let control = gpui_kit::component::h_flex()
             .gap_2()
             .child(
-                wheel_number(&n.input, range, enabled, move |window, cx| {
-                    let _ = view.update(cx, |v, cx| v.commit(i, window, cx));
-                })
+                number_box(&n.input, enabled)
                 .w(VALUE_WIDTH * 2.0),
             )
             .child(

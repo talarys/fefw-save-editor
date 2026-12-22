@@ -12,8 +12,7 @@ use gpui_kit::{
 };
 
 use super::shell::AppModel;
-use super::widgets::{VALUE_WIDTH, wheel_number, help_text, inferred_badge, inline_error, selectable_row};
-use crate::model::convoy::STACK_MAX;
+use super::widgets::{VALUE_WIDTH, number_box, help_text, inferred_badge, inline_error, selectable_row};
 use crate::model::search::{Picker, Query, shown};
 
 /// Called with the picked id and the quantity text (empty when the picker has no quantity).
@@ -149,7 +148,7 @@ impl Render for PickerView {
                     .gap_3()
                     .text_sm()
                     .child("Quantity")
-                    .child(wheel_number(q, 1..=i64::from(STACK_MAX), true, |_, _| {}).w(VALUE_WIDTH)),
+                    .child(number_box(q, true).w(VALUE_WIDTH)),
             );
         }
         if let Some(e) = &self.error {

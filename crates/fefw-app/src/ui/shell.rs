@@ -28,7 +28,7 @@ use super::player::PlayerPage;
 use super::supports::SupportsView;
 use super::units::UnitsView;
 use super::widgets::{
-    apply_accent, empty_state, flush_wheel, help_text, selectable_row, wheel_pending,
+    apply_accent, empty_state, help_text, selectable_row,
 };
 use crate::model::config::{
     self, Args, Config, DEFAULT_INI, app_dir, eden_roots, eden_save_dirs, find_save_dir,
@@ -562,37 +562,6 @@ impl Shell {
         });
     }
 
-    /// Runs `f` after any wheel-stepped value waiting for its commit has been committed, so
-    /// undo, redo, save and page changes see (and keep) what the boxes show. The flush runs
-    /// deferred, outside this view's update, because commits may update the shell itself.
-    fn after_flush(
-        &mut self,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
-    ) {
-        if !wheel_pending() {
-            return f(self, window, cx);
-        }
-        let this = cx.entity();
-        window.defer(cx, move |window, cx| {
-            flush_wheel(window, cx);
-            this.update(cx, |s, cx| f(s, window, cx));
-        });
-    }
-
-    fn undo_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_flush(window, cx, |s, _, cx| s.undo(cx));
-    }
-
-    fn redo_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_flush(window, cx, |s, _, cx| s.redo(cx));
-    }
-
-    fn save_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_flush(window, cx, |s, window, cx| s.save(false, false, window, cx));
-    }
-
     fn undo(&mut self, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             if let Some(st) = m.state.as_mut() {
@@ -611,11 +580,7 @@ impl Shell {
         });
     }
 
-    pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
-        self.after_flush(window, cx, move |s, _, cx| s.show_page(page, cx));
-    }
-
-    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub fn set_page(&mut self, page: Page, _window: &mut Window, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             m.page = page;
             cx.notify();
@@ -768,7 +733,6 @@ impl Shell {
                             })
                             .child(div().text_xs().text_color(muted).child(e.hint))
                             .on_click(move |_, window, cx| {
-                                flush_wheel(window, cx);
                                 m.update(cx, |m, cx| {
                                     if let Some(st) = m.state.as_mut() {
                                         st.slot = index;
@@ -846,7 +810,7 @@ impl Shell {
                             .icon(IconName::Undo2)
                             .tooltip("Undo (Ctrl+Z)")
                             .disabled(undo_len == 0)
-                            .on_click(cx.listener(|this, _, window, cx| this.undo_flushed(window, cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
                     )
                     .child(
                         Button::new("redo")
@@ -855,7 +819,7 @@ impl Shell {
                             .icon(IconName::Redo2)
                             .tooltip("Redo (Ctrl+Y)")
                             .disabled(redo_len == 0)
-                            .on_click(cx.listener(|this, _, window, cx| this.redo_flushed(window, cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
                     )
                     .child(
                         Button::new("save")
@@ -864,7 +828,7 @@ impl Shell {
                             .label("Save")
                             .tooltip("Save all changed slots (Ctrl+S)")
                             .disabled(dirty == 0)
-                            .on_click(cx.listener(|this, _, window, cx| this.save_flushed(window, cx))),
+                            .on_click(cx.listener(|this, _, window, cx| this.save(false, false, window, cx))),
                     ),
             );
         bar
@@ -980,10 +944,10 @@ impl Render for Shell {
             .key_context("Shell")
             .track_focus(&self.focus)
             .on_action(
-                cx.listener(|this, _: &Save, window, cx| this.save_flushed(window, cx)),
+                cx.listener(|this, _: &Save, window, cx| this.save(false, false, window, cx)),
             )
-            .on_action(cx.listener(|this, _: &Undo, window, cx| this.undo_flushed(window, cx)))
-            .on_action(cx.listener(|this, _: &Redo, window, cx| this.redo_flushed(window, cx)))
+            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
+            .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 match this.model.read(cx).page {
                     Page::Flags => this.flags.update(cx, |v, cx| v.focus_search(window, cx)),

@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::shell::{AppModel, Page};
 use super::widgets::{
     VALUE_WIDTH, empty_state, help_text, inferred_badge, inline_error, page, page_header,
-    selectable_row, warning_tag, wheel_number,
+    selectable_row, warning_tag, number_box,
 };
 use crate::model::flags::{FlagRow, filter, flag_rows, set_flag};
 use crate::model::search::Query;
@@ -270,10 +270,7 @@ impl Render for FlagsView {
                             .child(sel_name.clone().unwrap_or_else(|| "Select a flag to edit its value".into())),
                     )
                     .child({
-                        let view = cx.entity().downgrade();
-                        wheel_number(&self.value, 0..=i64::from(i32::MAX), has_sel, move |window, cx| {
-                            let _ = view.update(cx, |v, cx| v.commit(false, window, cx));
-                        })
+                        number_box(&self.value, has_sel)
                         .w(VALUE_WIDTH * 1.5)
                     })
                     .child(

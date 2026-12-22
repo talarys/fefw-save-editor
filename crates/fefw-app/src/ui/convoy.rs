@@ -19,7 +19,7 @@ use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{
     VALUE_WIDTH, Width, content, empty_state, help_text, inferred_badge, inline_error,
-    inline_warning, page, page_header, scroll_area, selectable_row, tag, wheel_number,
+    inline_warning, page, page_header, scroll_area, selectable_row, tag, number_box,
 };
 use crate::model::convoy::{
     self as m, DAMAGED_TEXT, GroupKey, Health, Line, STACK_MAX, add, all_groups, apply_convoy,
@@ -396,10 +396,7 @@ impl ConvoyView {
             None => "",
         };
         let qty: AnyElement = if selected {
-            let view = cx.entity().downgrade();
-            wheel_number(&self.qty, 0..=i64::from(STACK_MAX), st.editable, move |window, cx| {
-                let _ = view.update(cx, |v, cx| v.commit_qty(false, window, cx));
-            })
+            number_box(&self.qty, st.editable)
             .w(VALUE_WIDTH)
             .into_any_element()
         } else {
@@ -603,7 +600,6 @@ impl Render for GroupDialog {
         } else {
             "Sets every stacking item of this type already in the convoy. Per-copy items and forged copies are skipped."
         };
-        let view = cx.entity().downgrade();
         let mut col = v_flex()
             .gap_3()
             .text_sm()
@@ -618,9 +614,7 @@ impl Render for GroupDialog {
             })
             .child(
                 h_flex().gap_3().child("Quantity").child(
-                    wheel_number(&self.input, 0..=i64::from(STACK_MAX), true, move |_, cx| {
-                        let _ = view.update(cx, |_, cx| cx.notify());
-                    })
+                    number_box(&self.input, true)
                     .w(VALUE_WIDTH),
                 ),
             );

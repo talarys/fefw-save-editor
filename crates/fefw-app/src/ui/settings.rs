@@ -7,7 +7,7 @@ use gpui_kit::{Context, IntoElement, ParentElement, Styled, div};
 
 use super::shell::Shell;
 use super::widgets::{
-    wheel_number,
+    number_box,
     VALUE_WIDTH, Width, content, form_row, help_text, page, page_header, scroll_area,
     section,
 };
@@ -106,10 +106,7 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                     form_row(
                         "Points per level",
                         {
-                            let view = cx.entity().downgrade();
-                            wheel_number(&shell.per_level, 1..=50, true, move |window, cx| {
-                                let _ = view.update(cx, |v, cx| v.commit_per_level(false, window, cx));
-                            })
+                            number_box(&shell.per_level, true)
                             .w(VALUE_WIDTH)
                         },
                     )

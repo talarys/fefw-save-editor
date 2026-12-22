@@ -13,7 +13,7 @@ use super::shell::{AppModel, Page};
 use super::widgets::{
     LIST_WIDTH, VALUE_WIDTH, Width, content, empty_state, form_row, help_text, inferred_badge,
     inline_warning, page, page_header, readout, scroll_area, section, selectable_row,
-    wheel_number,
+    number_box,
 };
 use crate::model::search::Query;
 use crate::model::state::AppState;
@@ -182,17 +182,13 @@ impl SupportsView {
     /// The points editor, level segments, conversations and notes for one pair.
     fn detail(&self, r: &SupportRow, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let pair = r.pair;
-        let max = i64::from(fefw_save::supports::LEVEL_POINTS[4]);
-        let weak = cx.entity().downgrade();
         let next = r
             .next_at
             .map_or("Maximum level".to_string(), |n| format!("Next level at {n} points"));
         let points = h_flex()
             .gap_2()
             .child(
-                wheel_number(&self.points, 0..=max, true, move |window, cx| {
-                    let _ = weak.update(cx, |v, cx| v.commit(false, window, cx));
-                })
+                number_box(&self.points, true)
                 .w(VALUE_WIDTH * 1.5),
             )
             .child(

@@ -20,14 +20,13 @@ use gpui_kit::{
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{
-    FormRow, VALUE_WIDTH, LIST_WIDTH, wheel_number, Width, content, empty_state, form_row, help_text,
+    FormRow, VALUE_WIDTH, LIST_WIDTH, number_box, Width, content, empty_state, form_row, help_text,
     inferred_badge, inline_error, inline_warning, page, page_header, scroll_area,
     section, selectable_row, tag, warning_tag,
 };
 use crate::model::search::{Picker, Query, shown};
 use crate::model::stats::{clamp_stat, points_line, slider_range};
 use crate::model::state::AppState;
-use fefw_save::session::LEVEL_MAX;
 use crate::model::units::{
     self as m, DUPLICATE, READ_ONLY, STAT_NAMES, UnitDetail, UnitRow, unit_detail, unit_rows,
 };
@@ -368,31 +367,19 @@ impl UnitsView {
         self.select(rows[next].person, window, cx);
     }
 
-    /// A number box of the shown unit: typed values commit on Enter or leaving the box, the
-    /// mouse wheel steps it within `range` (see `widgets::wheel_number`).
-    fn number_box(
-        &self,
-        idx: usize,
-        range: std::ops::RangeInclusive<i64>,
-        enabled: bool,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
-        let view = cx.entity().downgrade();
-        wheel_number(&self.fields[idx].input, range, enabled, move |window, cx| {
-            let _ = view.update(cx, |v, cx| v.commit(idx, false, window, cx));
-        })
-        .flex_none()
-        .w(VALUE_WIDTH)
+    /// A number box of the shown unit: typed values commit on Enter or leaving the box.
+    fn number_box(&self, idx: usize, enabled: bool) -> gpui_kit::Div {
+        number_box(&self.fields[idx].input, enabled).flex_none().w(VALUE_WIDTH)
     }
 
     /// Level and EXP in level on one row; changing the level keeps the EXP in level.
-    fn level_row(&self, d: &UnitDetail, cx: &mut Context<Self>) -> FormRow {
+    fn level_row(&self, d: &UnitDetail) -> FormRow {
         let on = !d.read_only;
         let control = h_flex()
             .gap_3()
-            .child(self.number_box(LEVEL, 1..=i64::from(LEVEL_MAX), on, cx))
+            .child(self.number_box(LEVEL, on))
             .child(div().pl_3().text_sm().child("EXP in level"))
-            .child(self.number_box(EXP, 0..=99, on, cx));
+            .child(self.number_box(EXP, on));
         let errors = [LEVEL, EXP].map(|i| self.fields[i].error.clone());
         let [a, b] = errors;
         form_row("Level", control)
@@ -450,10 +437,7 @@ impl UnitsView {
                     .gap_3()
                     .child(div().flex_none().w(STAT_LABEL_WIDTH).text_sm().child(STAT_NAMES[i]))
                     .child(slider)
-                    .child({
-                        let (lo, hi) = slider_range(d.level, stored);
-                        self.number_box(STAT0 + i, i64::from(lo)..=i64::from(hi), !d.read_only, cx)
-                    }),
+                    .child(self.number_box(STAT0 + i, !d.read_only)),
             )
             .when(!notes.is_empty(), |c| {
                 c.child(
@@ -813,7 +797,7 @@ impl UnitsView {
         );
         let level = section(cx, "Level")
             .aside(help_text(cx, facts).text_sm())
-            .child(self.level_row(d, cx));
+            .child(self.level_row(d));
         let tab_ix = match self.tab {
             Tab::Items => 0,
             Tab::Classes => 1,

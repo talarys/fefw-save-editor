@@ -45,8 +45,7 @@
    Round 2 (2026-12-22, user feedback): title-bar clicks fixed (root cause: the kit marks the whole bar as the
    Windows drag area, so presses on its buttons were caption presses; controls now in `occlude`d boxes, checked by
    `tools/titlebar-hittest.ps1`); level edit rebases the stored EXP in one undo step (save-writing change, model
-   tests); Level+EXP on one row; mouse wheel on every number box (`widgets::wheel_number`, commit 450 ms after the
-   last tick = one undo step); kit scrollbars everywhere (`scroll_area`, `list_scrollbar`, theme mode Always);
+   tests); Level+EXP on one row; mouse wheel stepping (later removed, see the end of this file); kit scrollbars everywhere (`scroll_area`, `list_scrollbar`, theme mode Always);
    Convoy rebuilt on the widgets (Collapsible group cards, inline quantity editor, kit Dialog with footer).
    Not run in the app (user asked for no UI testing): wheel stepping, Convoy page, scrollbars. One driver run hinted
    that after a wheel commit on a stat box the window did not redraw; unconfirmed, check by hand.
@@ -70,11 +69,6 @@
 - Level edit now moves the raw EXP total with it (EXP in level kept), unlike the reference; one undo step (2026-12-22, user's call).
 - `Session::edit_support` now takes the pair hash and the known-pairs set besides the offset.
 
-## Wheel-commit review fixes (ui-gpui-kit)
-- Pending wheel commits live in a registry (`widgets::Pending`, `flush_wheel`, `wheel_pending`). Undo, Redo, Save, page switch and slot switch flush (commit now) first, then run; shell does it deferred (`Shell::after_flush`) because commits may update the shell.
-- `wheel_step` saturates and leaves values already outside the field's range untouched.
-- Never run in the app (user tests by hand): Ctrl+Z / Save / page switch / slot switch within 450 ms of a wheel tick.
-
-## Wheel only when focused (ui-gpui-kit)
-- `widgets::wheel_number` now steps only while its box has keyboard focus (`InputState::focus_handle(cx).is_focused(window)`), decided by the pure `wheel_action`. Unfocused box: wheel passes through, page scrolls. Focused box: steps and stops propagation (no page scroll). Commit/flush behaviour unchanged.
-- Never run in the app (user tests by hand): focus detection on the real input, page scroll over an unfocused box.
+## Wheel stepping removed (ui-gpui-kit)
+- By the user's decision (2026-12-22) the mouse wheel no longer changes numbers; it only scrolls. `widgets::wheel_number`, `Pending`, `flush_wheel`, `wheel_pending`, `wheel_step`, `wheel_action` and `Shell::after_flush` are gone; `widgets::number_box(input, enabled)` is the plain box. Undo/Redo/Save/page/slot switch no longer flush anything. Typing, Enter/Set/blur commit and validation are unchanged. Earlier wheel notes above are history.
+- Not run in the app (user tests by hand): scroll over a number box scrolls the page.
