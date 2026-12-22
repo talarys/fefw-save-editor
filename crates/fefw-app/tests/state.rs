@@ -119,6 +119,22 @@ fn changed_on_disk_blocks_save() {
 }
 
 #[test]
+fn reload_changed_keeps_edits_in_other_slots() {
+    let Some((t, mut st)) = state() else { return };
+    let a = st.slot;
+    let Some(o) = (0..st.session.slots().len()).find(|&i| i != a) else {
+        return;
+    };
+    edit_wallet(&mut st, a);
+    edit_wallet(&mut st, o);
+    bump_mtime(&t.path().join("Auto"));
+    assert_eq!(st.reload_changed().unwrap(), vec!["Auto".to_string()]);
+    assert!(!st.session.slots()[a].dirty);
+    assert!(st.session.slots()[o].dirty);
+    assert_eq!(st.dirty_count(), 1);
+}
+
+#[test]
 fn game_running_asks_first() {
     let Some((t, mut st)) = state() else { return };
     let i = st.slot;

@@ -386,6 +386,17 @@ impl Shell {
         );
     }
 
+    fn reload_changed_now(&mut self, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            if let Some(st) = m.state.as_mut()
+                && let Err(e) = st.reload_changed()
+            {
+                st.status = e;
+            }
+            cx.notify();
+        });
+    }
+
     fn reload_now(&mut self, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             if let (Some(st), Some(dir)) = (m.state.as_mut(), m.dir.clone())
@@ -460,10 +471,10 @@ impl Shell {
                                 window,
                                 cx,
                                 "Reload from disk",
-                                "Reloading drops your changes to those slots. Continue?".into(),
+                                "Reloading drops your changes to those slots only; other slots keep their edits. Continue?".into(),
                                 vec![
                                     Choice::new("Drop changes", false, move |_, cx| {
-                                        b.update(cx, |s, cx| s.reload_now(cx));
+                                        b.update(cx, |s, cx| s.reload_changed_now(cx));
                                     }),
                                     Choice::cancel(),
                                 ],

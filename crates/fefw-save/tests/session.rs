@@ -308,6 +308,32 @@ fn reload_unedited_slots() {
 }
 
 #[test]
+fn reload_slot_keeps_other_slots_and_history() {
+    let Some(dir) = copy_fixtures() else { return };
+    let d = dir.path();
+    let mut s = Session::open(d).unwrap();
+    let a = index(&s, "Auto");
+    let m = index(&s, "Manual2");
+    let (ga, gm) = (gold(&s, a), gold(&s, m));
+    set_gold(&mut s, a, ga + 1);
+    set_gold(&mut s, m, gm + 2);
+    let newer = std::fs::read(d.join("Chapter_Kai_1_9")).unwrap();
+    std::fs::write(d.join("Auto"), &newer).unwrap();
+    s.reload_slot(a).unwrap();
+    assert!(!s.slots()[a].dirty);
+    assert_eq!(
+        s.slots()[a].file.payload,
+        SlotFile::read(&newer).unwrap().payload
+    );
+    assert!(s.slots()[m].dirty);
+    assert_eq!(gold(&s, m), gm + 2);
+    assert_eq!(s.undo_len(), 1);
+    assert!(s.changed_on_disk().is_empty());
+    s.undo();
+    assert_eq!(gold(&s, m), gm);
+}
+
+#[test]
 fn no_tmp_left_behind() {
     let Some(dir) = copy_fixtures() else { return };
     let mut s = Session::open(dir.path()).unwrap();

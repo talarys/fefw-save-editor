@@ -172,6 +172,29 @@ impl AppState {
         Ok(())
     }
 
+    /// Re-reads only the edited slots that changed on disk, dropping their edits; edits in
+    /// other slots and their undo history stay. Returns the names reloaded.
+    pub fn reload_changed(&mut self) -> Result<Vec<String>, String> {
+        let todo: Vec<usize> = {
+            let slots = self.session.slots();
+            self.session
+                .changed_on_disk()
+                .into_iter()
+                .filter(|&i| slots[i].dirty)
+                .collect()
+        };
+        let mut names = Vec::new();
+        for i in todo {
+            names.push(self.session.slots()[i].name.clone());
+            self.session.reload_slot(i).map_err(|e| user_message(&e))?;
+        }
+        if matches!(self.banner, Some(Banner::ChangedOnDisk(_))) {
+            self.banner = base_banner(&self.session, &self.names);
+        }
+        self.status = format!("Reloaded {}", names.join(", "));
+        Ok(names)
+    }
+
     /// Replaces the names (after a rebuild) and recomputes the ids-only banner.
     pub fn set_names(&mut self, names: Names) {
         self.names = names;
