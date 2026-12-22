@@ -3,17 +3,19 @@ use std::rc::Rc;
 
 use fefw_data::Category;
 use gpui::{
-    App, AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+    App, AppContext, Context, Entity, InteractiveElement, IntoElement, KeyDownEvent, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_component::slider::{Slider, SliderEvent, SliderState};
 use gpui_component::{ActiveTheme, Disableable};
 
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{inferred_badge, inline_error};
 use crate::model::search::{Picker, Query, shown};
+use crate::model::stats::{clamp_stat, points_line, slider_range};
 use crate::model::state::AppState;
 use crate::model::units::{
     self as m, DUPLICATE, READ_ONLY, STAT_NAMES, UnitDetail, UnitRow, unit_detail, unit_rows,
@@ -23,6 +25,10 @@ const LEVEL: usize = 0;
 const EXP: usize = 1;
 const STAT0: usize = 2;
 const FIELDS: usize = STAT0 + 9;
+/// HP full width on top, then the user's pairs (indices into `STAT_NAMES`).
+const STAT_ROWS: [&[usize]; 5] = [&[0], &[1, 2], &[3, 4], &[6, 7], &[8, 5]];
+/// Shift+arrow moves a stat by this much.
+const NUDGE: i32 = 5;
 
 struct Field {
     input: Entity<InputState>,
@@ -42,6 +48,7 @@ pub struct UnitsView {
     model: Entity<AppModel>,
     search: Entity<InputState>,
     fields: Vec<Field>,
+    sliders: Vec<Entity<SliderState>>,
     /// The unit shown: slot and person, never an offset.
     target: Option<(usize, u32)>,
     tab: Tab,
@@ -85,10 +92,26 @@ impl UnitsView {
                 error: None,
             });
         }
+        let mut sliders = Vec::new();
+        for i in 0..9 {
+            let s = cx.new(|_| SliderState::new().min(0.0).max(99.0).step(1.0));
+            subs.push(
+                cx.subscribe_in(&s, window, move |this, _, e: &SliderEvent, window, cx| {
+                    match e {
+                        SliderEvent::Change(v) => this.slider_moved(i, v.start(), window, cx),
+                        SliderEvent::Release(v) => {
+                            this.commit_stat(i, v.start().round() as i32, window, cx)
+                        }
+                    }
+                }),
+            );
+            sliders.push(s);
+        }
         UnitsView {
             model,
             search,
             fields,
+            sliders,
             target: None,
             tab: Tab::Items,
             notice: None,
@@ -139,6 +162,15 @@ impl UnitsView {
                 f.input
                     .update(cx, |inp, cx| inp.set_disabled(d.read_only, cx));
             }
+            for (i, sl) in self.sliders.iter().enumerate() {
+                let stored = d.stats[i];
+                let (lo, hi) = slider_range(d.level, stored);
+                sl.update(cx, |s, cx| {
+                    s.set_max(f32::from(hi), window, cx);
+                    s.set_min(f32::from(lo), window, cx);
+                    s.set_value(f32::from(stored), window, cx);
+                });
+            }
         }
         cx.notify();
     }
@@ -180,6 +212,64 @@ impl UnitsView {
             Err(e) => self.fields[idx].error = Some(e),
         }
         self.sync(false, window, cx);
+    }
+
+    /// The shown unit's stats, level and point limit.
+    fn stat_context(&self, cx: &App) -> Option<([i16; 9], u8, Option<u32>)> {
+        let (slot, person) = self.target?;
+        self.with_state(cx, |st| {
+            unit_detail(st, slot, person).map(|d| (d.stats, d.level, d.budget))
+        })
+        .flatten()
+    }
+
+    /// While dragging: keep the thumb where the rules allow (display only, nothing is written).
+    fn slider_moved(&mut self, i: usize, raw: f32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((stats, level, budget)) = self.stat_context(cx) else {
+            return;
+        };
+        let want = raw.round() as i32;
+        let c = clamp_stat(&stats, i, want, level, budget);
+        if i32::from(c) != want {
+            self.sliders[i].update(cx, |s, cx| s.set_value(f32::from(c), window, cx));
+        }
+        let text = c.to_string();
+        let f = &mut self.fields[STAT0 + i];
+        f.input.update(cx, |inp, cx| inp.set_value(text.clone(), window, cx));
+        f.synced = text;
+        f.error = None;
+        cx.notify();
+    }
+
+    /// Writes one stat (slider release, keyboard step): the value is clamped to what the rules
+    /// accept, then goes through `set_stat`, so one call is one undo step.
+    fn commit_stat(&mut self, i: usize, raw: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((slot, person)) = self.target else {
+            return;
+        };
+        let Some((stats, level, budget)) = self.stat_context(cx) else {
+            return;
+        };
+        let value = i32::from(clamp_stat(&stats, i, raw, level, budget));
+        let r = self.model.update(cx, |model, cx| {
+            let Some(st) = model.state.as_mut() else {
+                return Err("No save is open".to_string());
+            };
+            let r = m::set_stat(st, slot, person, i, value);
+            cx.notify();
+            r
+        });
+        self.fields[STAT0 + i].synced = String::new(); // rewrite with the stored value
+        self.sync(false, window, cx);
+        self.fields[STAT0 + i].error = r.err();
+        cx.notify();
+    }
+
+    fn nudge(&mut self, i: usize, delta: i32, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((stats, ..)) = self.stat_context(cx) else {
+            return;
+        };
+        self.commit_stat(i, i32::from(stats[i]) + delta, window, cx);
     }
 
     fn act(
@@ -242,6 +332,53 @@ impl UnitsView {
             col = col.child(inline_error(cx, e.clone()));
         }
         col
+    }
+
+    fn stat_cell(&self, i: usize, d: &UnitDetail, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let f = &self.fields[STAT0 + i];
+        let stored = d.stats[i];
+        let warn = cx.theme().warning;
+        let tag = if stored < 0 {
+            Some("below 0 (stored)")
+        } else if i32::from(stored) > i32::from(d.level) {
+            Some("above level")
+        } else {
+            None
+        };
+        let slider = div()
+            .id(("stat-slider", i))
+            .flex_1()
+            .min_w_0()
+            .capture_key_down(cx.listener(move |this, ev: &KeyDownEvent, window, cx| {
+                let k = &ev.keystroke;
+                if !k.modifiers.shift || k.modifiers.control || k.modifiers.alt {
+                    return;
+                }
+                let delta = match k.key.as_str() {
+                    "left" | "down" => -NUDGE,
+                    "right" | "up" => NUDGE,
+                    _ => return,
+                };
+                cx.stop_propagation();
+                this.nudge(i, delta, window, cx);
+            }))
+            .child(Slider::new(&self.sliders[i]).horizontal().disabled(d.read_only));
+        let mut col = div().flex().flex_col().flex_1().min_w_0().child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(div().w(px(40.0)).child(STAT_NAMES[i]))
+                .child(slider)
+                .child(div().w(px(70.0)).child(Input::new(&f.input))),
+        );
+        if let Some(t) = tag {
+            col = col.child(div().pl(px(48.0)).text_xs().text_color(warn).child(t));
+        }
+        if let Some(e) = &f.error {
+            col = col.child(inline_error(cx, e.clone()));
+        }
+        col.into_any_element()
     }
 
     fn list(&self, rows: &[UnitRow], selected: Option<u32>, cx: &mut Context<Self>) -> impl IntoElement {
@@ -506,11 +643,36 @@ impl UnitsView {
                     ),
             );
         }
-        let mut grid = div().flex().flex_wrap().gap_x_4().gap_y_1();
-        for (i, name) in STAT_NAMES.iter().enumerate() {
-            grid = grid.child(self.field_row(STAT0 + i, name, cx));
+        let budget = self.with_state(cx, |st| st.budget).unwrap_or_default();
+        let (line, over) = points_line(d.points, d.level, budget);
+        let mut grid = div().flex().flex_col().gap_1();
+        for (n, row) in STAT_ROWS.iter().enumerate() {
+            let mut r = div().flex().gap_4();
+            for &i in *row {
+                r = r.child(self.stat_cell(i, d, cx));
+            }
+            if n == STAT_ROWS.len() - 1 {
+                let can_reset = !d.read_only && d.baseline.is_some_and(|b| b != d.stats);
+                r = r.child(
+                    Button::new("stats-reset")
+                        .label("Reset to loaded")
+                        .disabled(!can_reset)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.act(m::reset_stats, cx)
+                        })),
+                );
+            }
+            grid = grid.child(r);
         }
         col = col
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(div().text_lg().child("Stats"))
+                    .child(div().text_color(if over { cx.theme().danger } else { muted }).child(line)),
+            )
             .child(grid)
             .child(
                 div()

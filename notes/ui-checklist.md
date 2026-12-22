@@ -9,7 +9,7 @@ A section is added per page as it lands.
 2. Type in the search box: the list narrows as you type (name, key or hex id). Clear it: all units are back.
 3. Level field: type `30`, Enter. The list row and Undo/Save light up. A yellow line says the EXP no longer matches.
    Type 0-99 in EXP and press Enter (or Set): the line goes away.
-4. Bad input (`abc`, `0`, `100` for level; `100` for EXP; `256` for a stat): a red message under the field, nothing changes, Undo does not light up.
+4. Bad input (`abc`, `0`, `100` for level; `100` for EXP): a red message under the field, nothing changes, Undo does not light up. (Stat input: see the next block.)
 5. Set the same level again: nothing is recorded (Undo stays as it was).
 6. Click away from a field with half-typed text, then back: it shows the stored value, not the old text.
 7. Items tab: Change opens a picker filtered to the item's type; tick "any type" to widen it; search narrows it; click an entry to apply.
@@ -20,6 +20,15 @@ A section is added per page as it lands.
 11. Ctrl+S: status bar names the backup (`<slot>.bak`); reopen the app: the change is there.
 12. Ids-only mode (start with `--ini` pointing at a missing file): names show as `unknown 0x...`, pickers are empty, the banner offers "Pick folder...", editing numbers still works.
 13. Switch slot in the slot picker: the unit list reloads for that slot; a half-typed value is dropped.
+
+### Units: stats (plan 4)
+1. Stats show as sliders: HP full width on top, then Str/Mag, Dex/Spd, Def/Res, Cha/Lck side by side. The slider maximum is the unit's level.
+2. Drag a slider: it stops at the level; the number box follows. Letting go is one undo step (Undo lights up once).
+3. Type a value above the level (or `-1`, `abc`) in a stat box, Enter: red message, nothing changes.
+4. Click a slider, then arrow keys: +-1 per press; Shift+arrow: +-5; Home/End: the ends. Each key press is one undo step.
+5. Lower a unit's level below one of its stats: the slider still shows the full value, tagged `above level`; lowering works, raising is refused. A negative stored value is tagged `below 0 (stored)`.
+6. `Reset to loaded` (right of the last row) puts the 9 stats back to the values of the last load/save in one undo step; level, class and items stay. Greyed when nothing changed and on withdrawn units.
+7. The line `Points N` above the grid is the sum of the 9 stats (red and with the budget when the budget is on, see Settings).
 
 ## Convoy
 1. Open Convoy. Rows show slot number, name, quantity, forge level and a "per copy" / "stack" marker with an "inferred" badge. The free-slot count is on the top bar.
