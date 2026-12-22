@@ -42,7 +42,6 @@ pub fn build(
     report: &mut BuildReport,
 ) -> HashMap<u32, Entry> {
     let mut out: HashMap<u32, Entry> = HashMap::new();
-    let before = report.collisions.len();
     let mut local = BuildReport::default();
     let mut add =
         |out: &mut HashMap<u32, Entry>, key: String, name: Option<String>, inferred: bool| {
@@ -101,9 +100,15 @@ pub fn build(
             add(&mut out, row.key.clone(), None, false);
         }
     }
-    // a key that collides in its own category already is in the report; list it once
+    // a collision between two keys of the same category is already in the report (from the
+    // category pass), whichever of the two was kept there; list each pair once
     for c in local.collisions {
-        if !report.collisions[..before.max(report.collisions.len())].contains(&c) {
+        let seen = report.collisions.iter().any(|r| {
+            r.id == c.id
+                && ((r.kept == c.kept && r.dropped == c.dropped)
+                    || (r.kept == c.dropped && r.dropped == c.kept))
+        });
+        if !seen {
             report.collisions.push(c);
         }
     }

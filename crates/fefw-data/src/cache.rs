@@ -136,7 +136,8 @@ pub fn store(dir: &Path, key: u64, t: &NameTables) -> Result<()> {
             let name = e.file_name().to_string_lossy().into_owned();
             if name.starts_with("names-")
                 && (name.ends_with(".bin") || name.ends_with(".tmp"))
-                && e.path() != target {
+                && e.path() != target
+            {
                 let _ = std::fs::remove_file(e.path());
             }
         }

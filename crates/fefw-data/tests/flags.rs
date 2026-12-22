@@ -76,16 +76,40 @@ fn flags_from_dump() {
     };
     let file = fefw_save::container::SlotFile::read(&raw).unwrap();
     let payload = fefw_save::blocks::Payload::parse(file.payload).unwrap();
-    let hashes: Vec<u32> = fefw_save::flags::maps(&payload)
+    let maps = fefw_save::flags::maps(&payload);
+    let hashes: Vec<u32> = maps
         .iter()
         .flat_map(|m| m.flags.iter().map(|f| f.hash))
         .collect();
+    for m in &maps {
+        let n = m
+            .flags
+            .iter()
+            .filter(|f| t.flags.contains_key(&f.hash))
+            .count();
+        println!("map {}: {n} of {}", m.index, m.flags.len());
+    }
     let hit = hashes.iter().filter(|h| t.flags.contains_key(h)).count();
     println!("save flags resolved: {hit} of {}", hashes.len());
     assert!(!hashes.is_empty());
     // plan said 50%; real saves also hold flags whose names are in no table, so 35% (the
     // hash itself is proven by the lists that resolve almost completely)
     assert!(hit * 100 >= hashes.len() * 35, "{hit} of {}", hashes.len());
+    // the maps that resolve almost completely prove the hash itself
+    for want in [1usize, 2, 8, 10] {
+        let m = maps.iter().find(|m| m.index == want).expect("flag map");
+        let n = m
+            .flags
+            .iter()
+            .filter(|f| t.flags.contains_key(&f.hash))
+            .count();
+        assert!(!m.flags.is_empty());
+        assert!(
+            n * 100 >= m.flags.len() * 95,
+            "map {want}: {n} of {}",
+            m.flags.len()
+        );
+    }
 }
 
 #[test]
@@ -107,4 +131,37 @@ fn support_conversation_flags_are_inferred() {
     let e = &flags[&id_hash("支援会話_甲_乙_C")];
     assert!(e.inferred);
     assert!(e.name.as_deref().unwrap().starts_with("Support"));
+}
+
+#[test]
+fn collisions_are_listed_once_in_either_order() {
+    let (a, b) = common::colliding_keys("IID_C");
+    let mut raw = RawData::default();
+    raw.strings.insert(a.clone());
+    raw.upsert(
+        Kind::Item,
+        RawRow {
+            key: b.clone(),
+            ..RawRow::default()
+        },
+    );
+    let units = HashMap::new();
+    let none = Default::default();
+
+    let mut report = BuildReport::default();
+    build(&raw, &units, &none, &mut report);
+    assert_eq!(report.collisions.len(), 1);
+
+    // already reported (by the category pass) with the keys in either order: no second entry
+    let id = id_hash(&a);
+    for (kept, dropped) in [(&a, &b), (&b, &a)] {
+        let mut report = BuildReport::default();
+        report.collisions.push(fefw_data::tables::Collision {
+            id,
+            kept: kept.clone(),
+            dropped: dropped.clone(),
+        });
+        build(&raw, &units, &none, &mut report);
+        assert_eq!(report.collisions.len(), 1);
+    }
 }
