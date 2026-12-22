@@ -35,6 +35,6 @@ Save editor for Fire Emblem: Fortune's Weave (PC recomp `fefw-recomp`), in Rust 
 - Pin gpui-kit (the single UI dependency; it brings gpui and gpui-component) to an exact version; upgrade on purpose.
 - Behaviour the reference marks as inferred stays marked as inferred in the UI.
 - The repo is public: no dump data, generated name tables, or mod names/text in tracked files, tests or commit messages.
-- UI changes are checked with the gpui-kit driver: screenshots and clicking are allowed against a copy in `fixtures/run`; screenshots stay in git-ignored `fixtures/shots/` and are never committed. The user still does a hand test with `notes/ui-checklist.md`.
+- **UI work: just code.** Workers write the code and make sure the app doesn't crash (it builds, tests and clippy pass, and a short smoke run starts without errors). They don't test the UI by clicking or screenshots. The user tests the UI by hand with `notes/ui-checklist.md`. Reports say which parts were never run in the app.
 - Page logic goes in `crates/fefw-app/src/model` with tests in `crates/fefw-app/tests`; the end-to-end test is `tests/e2e.rs`.
 - **Light process for UI-only changes.** Changes to layout, wording and views get no written design or plan and no reviewer pass: agree the behavior in chat, then one worker builds a whole page, with tests on the model rules only and a short smoke run. Anything that can change what is written to a save (engine, edit rules, save flow, convoy and stat rules) keeps the full process: design, plan, tests, and a review before merge.
