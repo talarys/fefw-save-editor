@@ -23,6 +23,10 @@
    Reliance characters (one order per pair in a save); every known hash of every oracle fixture matches, so
    `PointOrder::Derived`, not inferred. Open: no fixture save holds any `支援会話_` flag by the harvested names.
    Flag-name coverage of real saves is about 41% (hash proven; the rest are names found in no table).
+6. Plan 3 (gpui app, `fefw-app`): plan 3 written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-3-app.md`, 10 tasks, branch `plan-3-app`). Found while checking the pins:
+   gpui 0.3.0 needs Rust 1.100.1 (gpui-macros uses `str::trim_prefix`); 1.100.1 installed side by side, the plan pins it
+   in `rust-toolchain.toml`. The app starts via `gpui_platform::application()` (no `Application::new` in 0.3.0).
 
 ## Pending
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
