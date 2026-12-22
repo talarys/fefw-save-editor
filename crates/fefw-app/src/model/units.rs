@@ -4,10 +4,11 @@
 //! addressed in the payload by offset, and an item edit on one unit moves every later unit, so a
 //! remembered offset (or "the current slot") would hit the wrong target.
 use fefw_data::{Label, Names};
-use fefw_save::session::{HP_MAX, LEVEL_MAX, STAT_MAX};
+use fefw_save::session::{HP_MAX, LEVEL_MAX};
 use fefw_save::units::{self, Item, Unit, UnitEdit, exp_in_level, raw_exp};
 
 use super::state::AppState;
+use super::stats::{can_set, points};
 
 /// Order of the nine stat gains (index 0 is HP, as in `UnitEdit::Stat`); same order as the
 /// reference's unit page.
@@ -63,6 +64,10 @@ pub struct UnitDetail {
     pub exp_mismatch: bool,
     pub max_hp: u32,
     pub stats: [i16; 9],
+    /// Sum of the nine stat gains.
+    pub points: i32,
+    /// The point limit for this unit's level; `None` when the budget is off.
+    pub budget: Option<u32>,
     pub classes: Vec<(Label, u32, u8, u8)>,
     pub items: Vec<ItemRow>,
     pub skill_lists: Vec<Vec<(u32, Label)>>,
@@ -140,6 +145,8 @@ pub fn unit_detail(st: &AppState, slot: usize, person: u32) -> Option<UnitDetail
         exp_mismatch: exp_mismatch(&u),
         max_hp: u.max_hp,
         stats: u.stats,
+        points: points(&u.stats),
+        budget: st.budget.limit(u.level),
         classes: u
             .classes
             .iter()
@@ -203,25 +210,32 @@ pub fn set_exp_in_level(
     })
 }
 
+/// Parses a typed stat value (range is checked by `set_stat`).
+pub fn parse_stat(text: &str) -> Result<i32, String> {
+    text.trim()
+        .parse::<i32>()
+        .map_err(|_| "Stats must be whole numbers".to_string())
+}
+
+/// Sets one stat gain, checked against the unit's level and the stat budget (see
+/// `stats::can_set`). The same value again changes nothing.
 pub fn set_stat(
     st: &mut AppState,
     slot: usize,
     person: u32,
     index: usize,
-    text: &str,
+    value: i32,
 ) -> Result<(), String> {
-    if index >= STAT_NAMES.len() {
-        return Err("No such stat".into());
-    }
-    let v = parse_in(text, 0, STAT_MAX as u32, STAT_NAMES[index])?;
+    let budget = st.budget;
     run(st, slot, person, "Changed stat", |u| {
+        can_set(&u.stats, index, value, u.level, budget.limit(u.level))?;
         if index == 0 {
-            let hp = i64::from(u.max_hp) + i64::from(v) - i64::from(u.stats[0]);
+            let hp = i64::from(u.max_hp) + i64::from(value) - i64::from(u.stats[0]);
             if !(1..=i64::from(HP_MAX)).contains(&hp) {
                 return Err(format!("Max HP must stay from 1 to {HP_MAX}"));
             }
         }
-        Ok(UnitEdit::Stat(index, v as i16))
+        Ok(UnitEdit::Stat(index, value as i16))
     })
 }
 

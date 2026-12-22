@@ -166,7 +166,8 @@ impl UnitsView {
             let r = match idx {
                 LEVEL => m::set_level(st, slot, person, &text),
                 EXP => m::set_exp_in_level(st, slot, person, &text),
-                i => m::set_stat(st, slot, person, i - STAT0, &text),
+                i => m::parse_stat(&text)
+                    .and_then(|v| m::set_stat(st, slot, person, i - STAT0, v)),
             };
             cx.notify();
             r

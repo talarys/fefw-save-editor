@@ -6,6 +6,7 @@ use fefw_save::error::{Result as SaveResult, SaveError};
 use fefw_save::session::{SaveReport, Session};
 
 use super::messages::user_message;
+use super::stats::Budget;
 
 pub struct Loaded {
     pub session: Session,
@@ -41,6 +42,8 @@ pub struct AppState {
     pub slot: usize,
     pub status: String,
     pub banner: Option<Banner>,
+    /// Stat budget setting (the shell copies it from the config).
+    pub budget: Budget,
 }
 
 fn base_banner(session: &Session, names: &Names) -> Option<Banner> {
@@ -67,6 +70,7 @@ impl AppState {
             names: l.names,
             slot,
             status: String::new(),
+            budget: Budget::default(),
         }
     }
 

@@ -278,7 +278,9 @@ impl Shell {
             m.loading = false;
             match r {
                 Ok(l) => {
-                    m.state = Some(AppState::new(l));
+                    let mut st = AppState::new(l);
+                    st.budget = m.config.budget();
+                    m.state = Some(st);
                     m.config.last_dir = Some(dir.clone());
                     m.dir = Some(dir);
                     Shell::store_config(m);

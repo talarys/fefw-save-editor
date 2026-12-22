@@ -2,6 +2,8 @@
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+use super::stats::{Budget, PER_LEVEL_DEFAULT, PER_LEVEL_MAX, PER_LEVEL_MIN};
+
 pub const DEFAULT_INI: &str = r"S:\Recomps\Fire Emblem Fortune's Weave\fefw.ini";
 /// Title id folder the Eden emulator keeps this game's saves under.
 const EDEN_TITLE: &str = "04007EF01F8AE000";
@@ -13,7 +15,7 @@ pub enum Theme {
     Light,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
     pub last_dir: Option<PathBuf>,
@@ -21,9 +23,40 @@ pub struct Config {
     pub accent: Option<String>,
     /// A `fefw.ini` the user picked (recomp folder), used when no `--ini` is given.
     pub ini: Option<PathBuf>,
+    /// Limit each unit's stat points to level x `points_per_level`.
+    pub stat_budget: bool,
+    /// A value that is not a number loads as the default.
+    #[serde(deserialize_with = "per_level_or_default")]
+    pub points_per_level: u16,
+}
+
+fn per_level_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u16, D::Error> {
+    let v = serde_json::Value::deserialize(d)?;
+    Ok(v.as_u64()
+        .map_or(PER_LEVEL_DEFAULT, |n| n.min(u64::from(u16::MAX)) as u16))
+}
+
+impl Default for Config {
+    fn default() -> Config {
+        Config {
+            last_dir: None,
+            theme: Theme::default(),
+            accent: None,
+            ini: None,
+            stat_budget: false,
+            points_per_level: PER_LEVEL_DEFAULT,
+        }
+    }
 }
 
 impl Config {
+    pub fn budget(&self) -> Budget {
+        Budget {
+            on: self.stat_budget,
+            per_level: self.points_per_level.clamp(PER_LEVEL_MIN, PER_LEVEL_MAX),
+        }
+    }
+
     /// Reads `settings.json` in `dir`; a missing or bad file gives the defaults.
     pub fn load(dir: &Path) -> Config {
         std::fs::read(dir.join("settings.json"))
