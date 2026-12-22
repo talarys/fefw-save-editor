@@ -87,3 +87,19 @@ fn unknown_values_shown() {
     assert_eq!(options(MODES, Some(1)).len(), MODES.len());
     assert!(parse_playthrough("256").is_err());
 }
+
+#[test]
+fn rollback_only_undoes_a_recorded_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    set_wallet_field(&mut st, slot, WalletField::Gold, "777").unwrap();
+    let before = st.session.undo_len();
+    // nothing recorded since `before`: the earlier edit must stay
+    assert!(!undo_if_recorded(&mut st.session, before));
+    assert_eq!(st.session.undo_len(), before);
+    assert_eq!(player_view(&st.session, slot).wallet.unwrap().gold, 777);
+    // a recorded step is undone
+    set_wallet_field(&mut st, slot, WalletField::Gold, "888").unwrap();
+    assert!(undo_if_recorded(&mut st.session, before));
+    assert_eq!(player_view(&st.session, slot).wallet.unwrap().gold, 777);
+}

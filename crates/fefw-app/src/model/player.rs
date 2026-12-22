@@ -130,15 +130,27 @@ pub fn set_settings_field(
     }
     *cur = value;
     let want = s;
+    let before = st.session.undo_len();
     let r = st.session.edit_settings(slot, want);
     st.apply(r, "Changed run settings")?;
     // the engine's check covers mode and difficulty; confirm the playthrough number too
     let now = player_view(&st.session, slot).settings;
     if now != Some(want) {
-        let _ = st.session.undo();
+        undo_if_recorded(&mut st.session, before);
         return Err("The playthrough number did not read back; the change was undone".into());
     }
     Ok(())
+}
+
+/// Undoes the last step only when the edit just made recorded one (the history grew past
+/// `before`); an edit that changed nothing records no step, and undoing then would revert an
+/// unrelated earlier edit. Returns whether it undid.
+pub fn undo_if_recorded(s: &mut fefw_save::session::Session, before: usize) -> bool {
+    if s.undo_len() > before {
+        s.undo().is_some()
+    } else {
+        false
+    }
 }
 
 /// Parses a playthrough number (0-255).
