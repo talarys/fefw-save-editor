@@ -142,13 +142,69 @@ pub fn list_scrollbar(handle: &UniformListScrollHandle, list: impl IntoElement) 
 /// How long the wheel must be still before a wheel-stepped number is committed.
 pub const WHEEL_SETTLE: Duration = Duration::from_millis(450);
 
+/// Pending wheel commits, one per box. A newer tick for a box replaces its older commit, and
+/// a commit leaves the registry exactly once: when its timer fires still current, or when
+/// `take_all` flushes it early.
+pub struct Pending<K, C> {
+    map: HashMap<K, (u64, C)>,
+    next: u64,
+}
+
+impl<K, C> Default for Pending<K, C> {
+    fn default() -> Self {
+        Pending { map: HashMap::new(), next: 0 }
+    }
+}
+
+impl<K: std::hash::Hash + Eq, C> Pending<K, C> {
+    /// Registers (or replaces) the box's pending commit; returns its tick.
+    pub fn arm(&mut self, key: K, commit: C) -> u64 {
+        self.next += 1;
+        self.map.insert(key, (self.next, commit));
+        self.next
+    }
+
+    /// The timer for `tick` fired: the commit if no later tick or flush replaced it.
+    pub fn fire(&mut self, key: &K, tick: u64) -> Option<C> {
+        match self.map.get(key) {
+            Some((t, _)) if *t == tick => self.map.remove(key).map(|(_, c)| c),
+            _ => None,
+        }
+    }
+
+    /// Every pending commit, removed (their timers then find nothing and do nothing).
+    pub fn take_all(&mut self) -> Vec<C> {
+        self.map.drain().map(|(_, (_, c))| c).collect()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.map.is_empty()
+    }
+}
+
+type WheelCommit = Rc<dyn Fn(&mut Window, &mut App)>;
+
 thread_local! {
-    /// Wheel ticks per number box; a pending commit runs only if no tick came after it.
-    static WHEEL_TICKS: RefCell<HashMap<EntityId, u64>> = RefCell::default();
+    static WHEEL_PENDING: RefCell<Pending<EntityId, WheelCommit>> = RefCell::default();
+}
+
+/// Whether a wheel-stepped value is still waiting to be committed.
+pub fn wheel_pending() -> bool {
+    WHEEL_PENDING.with(|p| !p.borrow().is_empty())
+}
+
+/// Commits every pending wheel value now. Call it before anything that reads, saves, undoes
+/// or leaves what the boxes show (undo, redo, save, page and slot switch). Not from inside an
+/// update of a view whose commit it may run: defer first.
+pub fn flush_wheel(window: &mut Window, cx: &mut App) {
+    let all = WHEEL_PENDING.with(|p| p.borrow_mut().take_all());
+    for commit in all {
+        commit(window, cx);
+    }
 }
 
 /// Steps a typed number by one, keeping a `0x` form when the box holds one. `None` when the
-/// text is not a number or the value is already at the end of `range`.
+/// text is not a number, is outside `range` (left as typed), or is already at its end.
 pub fn wheel_step(text: &str, up: bool, range: &RangeInclusive<i64>) -> Option<String> {
     let t = text.trim();
     let hex = t.strip_prefix("0x").or_else(|| t.strip_prefix("0X"));
@@ -156,7 +212,10 @@ pub fn wheel_step(text: &str, up: bool, range: &RangeInclusive<i64>) -> Option<S
         Some(h) => i64::from_str_radix(h, 16).ok()?,
         None => t.parse::<i64>().ok()?,
     };
-    let next = (cur + if up { 1 } else { -1 }).clamp(*range.start(), *range.end());
+    if !range.contains(&cur) {
+        return None;
+    }
+    let next = if up { cur.saturating_add(1) } else { cur.saturating_sub(1) };
     if next == cur || !range.contains(&next) {
         return None;
     }
@@ -175,7 +234,7 @@ pub fn wheel_number(
     commit: impl Fn(&mut Window, &mut App) + 'static,
 ) -> Div {
     let state = input.clone();
-    let commit = Rc::new(commit);
+    let commit: WheelCommit = Rc::new(commit);
     div()
         .on_scroll(move |ev: &ScrollEvent, window, cx| {
             if !enabled {
@@ -192,17 +251,11 @@ pub fn wheel_number(
             };
             state.update(cx, |i, cx| i.set_value(next, window, cx));
             let id = state.entity_id();
-            let tick = WHEEL_TICKS.with(|m| {
-                let mut m = m.borrow_mut();
-                let t = m.entry(id).or_default();
-                *t += 1;
-                *t
-            });
+            let tick = WHEEL_PENDING.with(|p| p.borrow_mut().arm(id, commit.clone()));
             let handle = window.window_handle();
-            let commit = commit.clone();
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(WHEEL_SETTLE).await;
-                if WHEEL_TICKS.with(|m| m.borrow().get(&id) == Some(&tick)) {
+                if let Some(commit) = WHEEL_PENDING.with(|p| p.borrow_mut().fire(&id, tick)) {
                     let _ = handle.update(cx, |_, window, cx| commit(window, cx));
                 }
             })
@@ -498,7 +551,51 @@ pub fn apply_accent(accent: Option<&str>, cx: &mut App) {
 
 #[cfg(test)]
 mod tests {
-    use super::wheel_step;
+    use super::{Pending, wheel_step};
+
+    #[test]
+    fn wheel_step_survives_extremes() {
+        let max = i64::MAX.to_string();
+        assert_eq!(wheel_step(&max, true, &(0..=i64::MAX)), None);
+        assert_eq!(wheel_step(&i64::MIN.to_string(), false, &(i64::MIN..=0)), None);
+        assert_eq!(wheel_step("-5", true, &(0..=10)), None);
+        assert_eq!(wheel_step("11", true, &(0..=10)), None);
+        assert_eq!(wheel_step("0x7fffffffffffffff", true, &(0..=i64::MAX)), None);
+    }
+
+    #[test]
+    fn newer_tick_replaces_older_commit() {
+        let mut p: Pending<u32, &str> = Pending::default();
+        let t1 = p.arm(1, "a");
+        let t2 = p.arm(1, "b");
+        assert_eq!(p.fire(&1, t1), None);
+        assert_eq!(p.fire(&1, t2), Some("b"));
+        assert!(p.is_empty());
+    }
+
+    #[test]
+    fn flush_takes_everything_and_timers_then_do_nothing() {
+        let mut p: Pending<u32, &str> = Pending::default();
+        let t1 = p.arm(1, "a");
+        let t2 = p.arm(2, "b");
+        let mut all = p.take_all();
+        all.sort();
+        assert_eq!(all, vec!["a", "b"]);
+        assert!(p.is_empty());
+        assert_eq!(p.fire(&1, t1), None);
+        assert_eq!(p.fire(&2, t2), None);
+        // A wheel after the flush starts a fresh commit.
+        let t3 = p.arm(1, "c");
+        assert_eq!(p.fire(&1, t3), Some("c"));
+    }
+
+    #[test]
+    fn a_commit_runs_once() {
+        let mut p: Pending<u32, &str> = Pending::default();
+        let t = p.arm(1, "a");
+        assert_eq!(p.fire(&1, t), Some("a"));
+        assert!(p.take_all().is_empty());
+    }
 
     #[test]
     fn wheel_steps_by_one_within_range() {
@@ -506,7 +603,7 @@ mod tests {
         assert_eq!(wheel_step(" 5 ", false, &(0..=10)).as_deref(), Some("4"));
         assert_eq!(wheel_step("10", true, &(0..=10)), None);
         assert_eq!(wheel_step("0", false, &(0..=10)), None);
-        assert_eq!(wheel_step("12", false, &(0..=10)).as_deref(), Some("10"));
+        assert_eq!(wheel_step("12", false, &(0..=10)), None);
         assert_eq!(wheel_step("abc", true, &(0..=10)), None);
         assert_eq!(wheel_step("", true, &(0..=10)), None);
         assert_eq!(wheel_step("0xff", true, &(0..=1000)).as_deref(), Some("0x100"));

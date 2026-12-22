@@ -69,3 +69,8 @@
 - `fix_embedded_hashes` still scans the whole payload for the save magic (only the byte-for-byte read-back check guards it); restricting it to tree-known embedded saves needs the tree in `SlotFile::to_bytes`.
 - Level edit now moves the raw EXP total with it (EXP in level kept), unlike the reference; one undo step (2026-12-22, user's call).
 - `Session::edit_support` now takes the pair hash and the known-pairs set besides the offset.
+
+## Wheel-commit review fixes (ui-gpui-kit)
+- Pending wheel commits live in a registry (`widgets::Pending`, `flush_wheel`, `wheel_pending`). Undo, Redo, Save, page switch and slot switch flush (commit now) first, then run; shell does it deferred (`Shell::after_flush`) because commits may update the shell.
+- `wheel_step` saturates and leaves values already outside the field's range untouched.
+- Never run in the app (user tests by hand): Ctrl+Z / Save / page switch / slot switch within 450 ms of a wheel tick.
