@@ -16,8 +16,9 @@
    verification, backups, safe writes) done 2026-12-22. Whole-branch review fixes done 2026-12-22 (60 tests). Next: plan 2.
    Detailed ledger: `.superpowers/sdd/2026-12-20-plan-1-save-engine/progress.md` (git-ignored).
 5. Plan 2 (name tables, `fefw-data`): plan 2 written, awaiting review
-   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-3 done
-   2026-12-22 (sources, table reader, MSBT reader); next task 4. Ledger: `.superpowers/sdd/2026-12-22-plan-2-name-tables/progress.md`.
+   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-5 done
+   2026-12-22 (sources, table reader, MSBT reader, base build + resolve, mod JSON patches); next task 6 (flag names).
+   Ledger: `.superpowers/sdd/2026-12-22-plan-2-name-tables/progress.md`.
 
 ## Pending
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
