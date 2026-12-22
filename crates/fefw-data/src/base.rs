@@ -68,6 +68,25 @@ pub fn read_base(romfs: &Path) -> RawData {
             read_table_file(&mut raw, kind, &gd.join(format!("{stem}{patch}.bin")), true);
         }
     }
+    match std::fs::read(gd.join("Reliance.bin")) {
+        Ok(bytes) => match Table::read(&bytes) {
+            Ok(t) => {
+                raw.reliance = t
+                    .rows
+                    .iter()
+                    .filter_map(|r| r.key.strip_prefix("RID_").map(str::to_string))
+                    .collect();
+            }
+            Err(e) => raw
+                .report
+                .warnings
+                .push(format!("GameData/Reliance.bin: {e}")),
+        },
+        Err(_) => raw
+            .report
+            .warnings
+            .push("GameData/Reliance.bin: missing or unreadable".to_string()),
+    }
     if let Ok(rd) = std::fs::read_dir(&gd) {
         let mut files: Vec<_> = rd
             .filter_map(|e| e.ok())

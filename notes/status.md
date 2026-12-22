@@ -19,6 +19,10 @@
    (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-5 done
    2026-12-22 (sources, table reader, MSBT reader, base build + resolve, mod JSON patches); next task 6 (flag names).
    Ledger: `.superpowers/sdd/2026-12-22-plan-2-name-tables/progress.md`.
+   Support point order (probe, 2026-12-22): the point-table pair hash is `fnv1_32("RID_<A>_RID_<B>")` over the
+   Reliance characters (one order per pair in a save); every known hash of every oracle fixture matches, so
+   `PointOrder::Derived`, not inferred. Open: no fixture save holds any `支援会話_` flag by the harvested names.
+   Flag-name coverage of real saves is about 41% (hash proven; the rest are names found in no table).
 
 ## Pending
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").

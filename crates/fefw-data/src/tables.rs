@@ -214,6 +214,7 @@ pub fn resolve(raw: RawData) -> NameTables {
             });
         }
     }
+    t.supports = crate::supports::build(&raw, &t.units);
     t.flags = crate::flags::build(&raw, &t.units, &t.supports, &mut t.report);
     t
 }

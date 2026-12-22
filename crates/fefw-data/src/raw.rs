@@ -85,6 +85,8 @@ pub struct RawData {
     pub messages: BTreeMap<Kind, HashMap<String, String>>,
     /// Identifier-like strings found in the tables (flag name candidates).
     pub strings: BTreeSet<String>,
+    /// Characters of the support matrix (`Reliance.bin` row keys without `RID_`), in table order.
+    pub reliance: Vec<String>,
     pub report: BuildReport,
     index: BTreeMap<Kind, HashMap<String, usize>>,
 }
