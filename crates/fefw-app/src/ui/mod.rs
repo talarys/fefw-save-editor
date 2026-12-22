@@ -1,6 +1,7 @@
 //! gpui views: thin; the logic lives in `crate::model`.
 pub mod actions;
 pub mod convoy;
+pub mod flags;
 pub mod picker;
 pub mod player;
 pub mod settings;

@@ -1,5 +1,6 @@
 pub mod config;
 pub mod convoy;
+pub mod flags;
 pub mod messages;
 pub mod player;
 pub mod slots;

@@ -14,6 +14,7 @@ use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
 use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
 use super::convoy::ConvoyView;
+use super::flags::FlagsView;
 use super::player::PlayerPage;
 use super::supports::SupportsView;
 use super::units::UnitsView;
@@ -162,6 +163,7 @@ pub struct Shell {
     convoy: Entity<ConvoyView>,
     player: Entity<PlayerPage>,
     supports: Entity<SupportsView>,
+    flags: Entity<FlagsView>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -220,12 +222,14 @@ impl Shell {
         let convoy = cx.new(|cx| ConvoyView::new(model.clone(), window, cx));
         let player = cx.new(|cx| PlayerPage::new(model.clone(), window, cx));
         let supports = cx.new(|cx| SupportsView::new(model.clone(), window, cx));
+        let flags = cx.new(|cx| FlagsView::new(model.clone(), window, cx));
         let mut shell = Shell {
             model,
             units,
             convoy,
             player,
             supports,
+            flags,
             focus,
             _subs: vec![activation],
         };
@@ -644,7 +648,13 @@ impl Render for Shell {
             )
             .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
             .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))
-            .on_action(cx.listener(|_, _: &Find, _, _| {}))
+            .on_action(cx.listener(|this, _: &Find, window, cx| {
+                match this.model.read(cx).page {
+                    Page::Flags => this.flags.update(cx, |v, cx| v.focus_search(window, cx)),
+                    Page::Supports => this.supports.update(cx, |v, cx| v.focus_search(window, cx)),
+                    _ => {}
+                }
+            }))
             .on_action(cx.listener(|this, _: &NextPage, _, cx| {
                 let p = this.model.read(cx).page.next();
                 this.set_page(p, cx);
@@ -795,6 +805,8 @@ impl Render for Shell {
             self.player.clone().into_any_element()
         } else if page == Page::Supports {
             self.supports.clone().into_any_element()
+        } else if page == Page::Flags {
+            self.flags.clone().into_any_element()
         } else {
             div()
                 .p_4()

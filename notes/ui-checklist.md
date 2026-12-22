@@ -56,3 +56,14 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 7. Ids-only mode: the page says "Support points could not be located in this save." and lists nothing editable (recorded conversations only appear with name tables).
 8. Switch slot: selection clears and the list reloads. Conversation chips are view only (flags are edited on the Flags page).
 9. A pair hash that no known pair explains would show as `unknown 0x...` at the end of the list (not expected in normal saves).
+
+## Flags
+1. Open Flags. Columns: name (inferred badge where the name is inferred), original id, hash `0x........`, value. The top bar shows "N of M flags". Unnamed flags read `unknown 0x...` and come last.
+2. Scroll the whole list fast (about 60,000 rows in a full save): no stutter.
+3. Search (Ctrl+F focuses it): narrows as you type; matches name, original id and hex hash (with or without `0x`). Clear it: everything is back.
+4. Click a row: its value appears in the Value box. Type a number (decimal or `0x` hex), Enter or Set: the row shows `changed`, Undo/Save light up. A value of 255 or more works.
+5. Bad input (`x`, `2147483648`, `-5`, empty): red message, nothing changes, Undo does not light up. Same value again: no step.
+6. "Changed this session" (toggle, highlighted when on): lists only flags that differ from the file as loaded/last saved. Undo the edit: the list is empty again. After Ctrl+S the edited flag stops being "changed".
+7. Edit then switch slot: the selection clears; the other slot's flags show.
+8. Ids-only mode: every flag is `unknown 0x...`; search by hex still works.
+9. Ctrl+S then reopen: the flag value persists.
