@@ -14,7 +14,7 @@ use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{inferred_badge, inline_error};
 use crate::model::convoy::{
-    self as m, ConvoyRow, DAMAGED_TEXT, Health, STACK_MAX, add, all_materials, apply_convoy,
+    self as m, ConvoyRow, DAMAGED_TEXT, Health, STACK_MAX, add, apply_convoy,
     remove, set_qty, view,
 };
 use crate::model::search::{Picker, Query, shown};
@@ -259,14 +259,15 @@ impl ConvoyView {
                                         let names = st.names.clone();
                                         let mut rep = None;
                                         let r = apply_convoy(st, slot, |c| {
-                                            let (d, r) = all_materials(c, &names, q)?;
+                                            let ids = m::group_items(&names, m::GroupKey::Materials);
+                                            let (d, r) = m::give_all(c, &names, &ids, q)?;
                                             rep = Some(r);
                                             Ok(d)
                                         });
                                         if let (Ok(()), Some(r)) = (&r, rep) {
                                             st.status = format!(
-                                                "Materials: {} set, {} added, {} skipped (home-slot and materials rules are inferred)",
-                                                r.set, r.added, r.blocked
+                                                "Materials: {} set, {} added, {} refused (home-slot and materials rules are inferred)",
+                                                r.set, r.added_stacks, r.refused()
                                             );
                                         }
                                         r

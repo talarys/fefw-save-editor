@@ -348,54 +348,142 @@ pub fn materials(n: &Names) -> Vec<u32> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MaterialsReport {
-    pub set: usize,
-    pub added: usize,
-    /// Left alone because their slot holds another item.
-    pub blocked: usize,
-}
-
-/// Every material set to `qty` (added in its home slot when absent).
-pub fn all_materials(
-    c: &Convoy,
-    n: &Names,
-    qty: u16,
-) -> Result<(Convoy, MaterialsReport), String> {
+fn check_group_qty(n: &Names, qty: u16) -> Result<(), String> {
     if qty == 0 || qty > STACK_MAX {
         return Err(format!("Quantity must be from 1 to {STACK_MAX}"));
     }
     if n.tables.is_none() {
         return Err("Needs the name tables to know how this item is stored".into());
     }
-    let mats = materials(n);
-    if mats.is_empty() {
-        return Err("No materials found in the name tables".into());
-    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GroupSetReport {
+    pub set: usize,
+    /// Per-copy items and forged copies, left alone.
+    pub skipped: usize,
+}
+
+/// Sets every stacking item of a group that is already in the convoy to `qty`.
+pub fn set_group_qty(
+    c: &Convoy,
+    n: &Names,
+    key: GroupKey,
+    qty: u16,
+) -> Result<(Convoy, GroupSetReport), String> {
+    check_group_qty(n, qty)?;
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
     let mut out = c.clone();
-    let mut r = MaterialsReport::default();
-    for id in mats {
+    let mut r = GroupSetReport::default();
+    for (k, s) in c.slots.iter().enumerate() {
+        let Some(it) = s.item.as_ref().filter(|_| !is_empty(s)) else {
+            continue;
+        };
+        if group_of(n, &mats, it.id) != key {
+            continue;
+        }
+        if it.extra.is_some() || n.item_info(it.id).is_none_or(|i| i.own_slot) {
+            r.skipped += 1;
+        } else {
+            out.slots[k].qty = qty;
+            r.set += 1;
+        }
+    }
+    Ok((out, r))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GiveReport {
+    /// Existing stacks set to the quantity.
+    pub set: usize,
+    pub added_stacks: usize,
+    pub added_copies: usize,
+    /// Copies the per-copy items needed to reach the quantity.
+    pub copies_needed: usize,
+    /// Empty slots below [`GEAR_POOL_END`] before the run.
+    pub pool_free: usize,
+    /// Items left out because the pool had too few free slots (counted per item).
+    pub no_room: usize,
+    /// Stacking items whose slot could not be worked out.
+    pub no_home: usize,
+    /// Stacking items whose slot holds another item (or whose stack sits in the wrong slot).
+    pub blocked: usize,
+}
+
+impl GiveReport {
+    pub fn refused(&self) -> usize {
+        self.no_room + self.no_home + self.blocked
+    }
+}
+
+/// Sets each of `ids` to `qty`: stacks are set (added in their home slot when absent);
+/// per-copy items are topped up to `qty` plain copies (never more, never removed), all copies
+/// or none. Home slots are learned from `c`.
+pub fn give_all(
+    c: &Convoy,
+    n: &Names,
+    ids: &[u32],
+    qty: u16,
+) -> Result<(Convoy, GiveReport), String> {
+    check_group_qty(n, qty)?;
+    let pool_end = c.slots.len().min(GEAR_POOL_END);
+    let free: Vec<usize> = (0..pool_end).filter(|&k| is_empty(&c.slots[k])).collect();
+    let mut r = GiveReport {
+        pool_free: free.len(),
+        ..GiveReport::default()
+    };
+    let mut free_at = 0;
+    let mut out = c.clone();
+    for &id in ids {
+        let Some(info) = n.item_info(id) else {
+            r.blocked += 1;
+            continue;
+        };
+        if info.own_slot {
+            let have = c
+                .slots
+                .iter()
+                .filter(|s| {
+                    !is_empty(s) && s.item.as_ref().is_some_and(|i| i.id == id && i.extra.is_none())
+                })
+                .count();
+            let need = usize::from(qty).saturating_sub(have);
+            r.copies_needed += need;
+            if need == 0 {
+                continue;
+            }
+            if free.len() - free_at < need {
+                r.no_room += 1;
+                continue;
+            }
+            for &k in &free[free_at..free_at + need] {
+                out.slots[k] = Slot {
+                    qty: 1,
+                    item: Some(plain(id)),
+                };
+            }
+            free_at += need;
+            r.added_copies += need;
+            continue;
+        }
         match stack_slot(c, n, id) {
             Ok(Some(k)) => {
                 out.slots[k].qty = qty;
                 r.set += 1;
-                continue;
             }
-            Ok(None) => {}
-            Err(_) => {
-                r.blocked += 1;
-                continue;
-            }
-        }
-        let k = home_slot(c, n, id)?;
-        if is_empty(&c.slots[k]) {
-            out.slots[k] = Slot {
-                qty,
-                item: Some(plain(id)),
-            };
-            r.added += 1;
-        } else {
-            r.blocked += 1;
+            Err(_) => r.blocked += 1,
+            Ok(None) => match home_slot(c, n, id) {
+                Err(_) => r.no_home += 1,
+                Ok(k) if !is_empty(&c.slots[k]) => r.blocked += 1,
+                Ok(k) => {
+                    out.slots[k] = Slot {
+                        qty,
+                        item: Some(plain(id)),
+                    };
+                    r.added_stacks += 1;
+                }
+            },
         }
     }
     Ok((out, r))

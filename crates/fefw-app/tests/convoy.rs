@@ -167,7 +167,8 @@ fn ids_only_refuses_add_allows_qty() {
     let n = Names::ids_only("test");
     let c = with_stacks();
     assert!(add(&c, &n, 200, 1).is_err());
-    assert!(all_materials(&c, &n, 5).is_err());
+    assert!(give_all(&c, &n, &[200], 5).is_err());
+    assert!(set_group_qty(&c, &n, GroupKey::Materials, 5).is_err());
     let d = set_qty(&c, &n, 10 + OFFSET, 9).unwrap();
     assert_eq!(d.slots[10 + OFFSET].qty, 9);
     assert_eq!(remove(&c, 10 + OFFSET).unwrap().slots[10 + OFFSET].qty, 0);
@@ -233,28 +234,29 @@ fn stack_in_pool_or_wrong_slot_is_not_counted() {
     c.slots[10 + OFFSET] = Slot { qty: 0, item: None };
     put(&mut c, 10 + 1 + OFFSET + 50, 200, 3);
     assert!(add(&c, &n, 200, 1).is_err());
-    // all_materials counts it as blocked, and does not report it as set
-    let (d, r) = all_materials(&c, &n, 5).unwrap();
+    // give_all counts it as blocked, and does not report it as set
+    let (d, r) = give_all(&c, &n, &group_items(&n, GroupKey::Materials), 5).unwrap();
     assert_eq!(r.blocked, 1);
     assert_eq!(r.set, 6);
-    assert_eq!(r.added, 3);
+    assert_eq!(r.added_stacks, 3);
     assert_eq!(d.slots[10 + 1 + OFFSET + 50].qty, 3);
 }
 
 #[test]
-fn all_materials_synthetic() {
+fn give_all_materials_matches_old_counts() {
     let n = synth();
     assert_eq!(materials(&n).len(), 10);
     let c = with_stacks();
-    let (d, r) = all_materials(&c, &n, 5).unwrap();
-    assert_eq!((r.set, r.added, r.blocked), (7, 3, 0));
+    let mats = group_items(&n, GroupKey::Materials);
+    let (d, r) = give_all(&c, &n, &mats, 5).unwrap();
+    assert_eq!((r.set, r.added_stacks, r.blocked), (7, 3, 0));
     for (i, id) in STACKS.iter().enumerate() {
         let k = 10 + i + OFFSET;
         assert_eq!(d.slots[k].qty, 5);
         assert_eq!(d.slots[k].item.as_ref().unwrap().id, *id);
     }
-    assert!(all_materials(&c, &n, 0).is_err());
-    assert!(all_materials(&c, &n, 1000).is_err());
+    assert!(give_all(&c, &n, &mats, 0).is_err());
+    assert!(give_all(&c, &n, &mats, 1000).is_err());
 }
 
 fn state_with(names: Names) -> Option<(tempfile::TempDir, AppState)> {
@@ -305,8 +307,8 @@ fn materials_count_from_dump() {
     let Some((_t, mut st)) = state_with(n.clone()) else { return };
     let slot = st.slot;
     apply_convoy(&mut st, slot, |c| {
-        let (d, r) = all_materials(c, &n, 5)?;
-        println!("set {} added {} blocked {}", r.set, r.added, r.blocked);
+        let (d, r) = give_all(c, &n, &mats, 5)?;
+        println!("set {} added {} blocked {}", r.set, r.added_stacks, r.blocked);
         Ok(d)
     })
     .unwrap();
@@ -476,4 +478,111 @@ fn lines_search_opens_groups() {
     let l = lines(&all_groups(&n), &rows, &Query::default(), &collapsed);
     assert!(l.iter().any(|x| matches!(x, Line::Header { key: GroupKey::Materials, open: false, .. })));
     assert!(!l.iter().any(|x| matches!(x, Line::Row(r) if r.group == GroupKey::Materials)));
+}
+
+fn forged(id: u32) -> Slot {
+    Slot {
+        qty: 1,
+        item: Some(Item {
+            id,
+            extra: Some([1; 8]),
+            magic: false,
+        }),
+    }
+}
+
+#[test]
+fn set_group_qty_skips_per_copy_and_forged() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 20 + OFFSET, 300, 2); // kind 9 stacks (row 30; two neighbours not needed to set)
+    put(&mut c, 21 + OFFSET, 300, 3);
+    c.slots[40] = forged(300);
+    put(&mut c, 0, 100, 1);
+    put(&mut c, 1, 100, 1);
+    let (d, r) = set_group_qty(&c, &n, GroupKey::Kind(9), 7).unwrap();
+    assert_eq!(r, GroupSetReport { set: 2, skipped: 1 });
+    assert_eq!(d.slots[20 + OFFSET].qty, 7);
+    assert_eq!(d.slots[21 + OFFSET].qty, 7);
+    assert_eq!(d.slots[40].qty, 1);
+    let (d, r) = set_group_qty(&c, &n, GroupKey::Kind(1), 7).unwrap();
+    assert_eq!(r, GroupSetReport { set: 0, skipped: 2 });
+    assert_eq!(d, c);
+    assert!(set_group_qty(&c, &n, GroupKey::Kind(9), 0).is_err());
+    assert!(set_group_qty(&c, &n, GroupKey::Kind(9), 1000).is_err());
+    assert!(set_group_qty(&c, &Names::ids_only("test"), GroupKey::Kind(9), 5).is_err());
+}
+
+#[test]
+fn give_all_per_copy_tops_up() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 3, 100, 1);
+    let (d, r) = give_all(&c, &n, &GEAR, 3).unwrap();
+    let have = |d: &Convoy, id: u32| {
+        d.slots
+            .iter()
+            .filter(|s| s.qty > 0 && s.item.as_ref().is_some_and(|i| i.id == id))
+            .count()
+    };
+    assert_eq!((have(&d, 100), have(&d, 101), have(&d, 102)), (3, 3, 3));
+    assert_eq!((r.added_copies, r.copies_needed), (8, 8));
+    let (d2, r2) = give_all(&d, &n, &GEAR, 3).unwrap();
+    assert_eq!(d2, d);
+    assert_eq!((r2.added_copies, r2.copies_needed), (0, 0));
+    // never removes: asking for fewer changes nothing
+    let (d3, _) = give_all(&d, &n, &GEAR, 1).unwrap();
+    assert_eq!(d3, d);
+}
+
+#[test]
+fn give_all_no_room_counts_per_item() {
+    let n = synth();
+    let mut c = blank(300);
+    for k in 0..GEAR_POOL_END - 4 {
+        put(&mut c, k, 102, 1);
+    }
+    let (d, r) = give_all(&c, &n, &[100, 101], 3).unwrap();
+    let have = |id: u32| {
+        d.slots
+            .iter()
+            .filter(|s| s.qty > 0 && s.item.as_ref().is_some_and(|i| i.id == id))
+            .count()
+    };
+    assert_eq!((have(100), have(101)), (3, 0));
+    assert_eq!((r.no_room, r.copies_needed, r.pool_free), (1, 6, 4));
+    assert_eq!(r.refused(), 1);
+}
+
+#[test]
+fn give_all_unknown_home_is_counted_not_fatal() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 15 + OFFSET, 205, 1);
+    let ids: Vec<u32> = STACKS.iter().copied().filter(|i| *i != 205).collect();
+    let (d, r) = give_all(&c, &n, &ids, 4).unwrap();
+    assert_eq!((r.no_home, r.added_stacks, r.set), (9, 0, 0));
+    assert_eq!(d, c);
+}
+
+#[test]
+fn preview_equals_apply() {
+    let Some(n) = dump_names() else { return };
+    let Some((_t, mut st)) = state_with(n.clone()) else { return };
+    let slot = st.slot;
+    let ids = group_items(&n, GroupKey::Materials);
+    let c = engine::read(&st.session.slots()[slot].payload).unwrap().unwrap();
+    let (_, dry) = give_all(&c, &n, &ids, 5).unwrap();
+    let mut applied = None;
+    let before = st.session.undo_len();
+    apply_convoy(&mut st, slot, |c| {
+        let (d, r) = give_all(c, &n, &ids, 5)?;
+        applied = Some(r);
+        Ok(d)
+    })
+    .unwrap();
+    assert_eq!(applied, Some(dry));
+    if dry.set + dry.added_stacks + dry.added_copies == 0 {
+        assert_eq!(st.session.undo_len(), before);
+    }
 }
