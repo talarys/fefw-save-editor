@@ -2,6 +2,7 @@
 pub mod actions;
 pub mod convoy;
 pub mod picker;
+pub mod player;
 pub mod settings;
 pub mod shell;
 pub mod units;

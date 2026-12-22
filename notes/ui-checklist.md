@@ -33,3 +33,15 @@ A section is added per page as it lands.
 8. Ids-only mode: Add item and All materials are greyed out; the note explains it; changing a quantity of an existing row still works.
 9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
 10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.
+
+Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
+
+## Player
+1. Open Player. Header shows lord (or `route <code>`), part and chapter. Gold, Renown EXP, Karma shards and Playthrough show the stored numbers.
+2. Gold: type `123456`, Enter (or Set): Undo/Save light up. Click away from a half-typed value: the stored value comes back.
+3. Bad input (`-1`, `abc`, `4294967296`, empty): red message under the field, nothing changes, Undo does not light up. Same value again: no undo step.
+4. Difficulty and Mode: the current one is highlighted; click another: it changes at once, Undo restores. Playthrough: type a number, Enter.
+5. A stored value outside the listed ones appears as an extra `unknown (n)` button and stays selected.
+6. The note under the settings says they are written into every copy inside the slot.
+7. Undo, Redo follow the page. Ctrl+S then reopen: gold and difficulty are as saved (playthrough re-read: reopen shows the number you set).
+8. Switch slot: all fields reload for that slot; half-typed text is dropped.
