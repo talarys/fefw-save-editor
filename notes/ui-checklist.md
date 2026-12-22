@@ -3,6 +3,21 @@
 Run against a copy of a save folder, not the real one: `fefw-save-editor --dir <copy>`.
 A section is added per page as it lands.
 
+## Shell (gpui-kit remake)
+1. The window opens at 1200x800 and cannot shrink below 960x640. The app draws its own title bar: drag it to move the
+   window, double-click to maximize; minimize/maximize/close sit at the right.
+2. Title bar: app name, the slot button (slot name, a dot when it has unsaved changes; click: grouped slot list with
+   the current slot highlighted, Escape closes without switching), then `N unsaved`, Undo/Redo icons (tooltips name
+   the shortcut) and Save (greyed when nothing changed).
+3. Sidebar: icons and names, the current page has a filled highlight. Settings sits under its own "Editor" group.
+4. Banner (ids-only, unreadable slots, changed on disk): a yellow band with a warning icon under the title bar.
+5. Status bar: last status on the left; unsaved count (yellow, with a dot) and names count on the right.
+6. Dialogs name their result: `Quit without saving` / `Discard changes` / `Reload` are red; Escape or Cancel leaves
+   without changes and focus goes back where it was.
+7. Before a folder is loaded: a centered "Loading saves..." state; with no folder, "No save folder open" and
+   `Pick folder...`.
+8. Light and dark themes: every surface follows (Settings > Theme).
+
 ## Units
 1. Open Units. The list shows the party; withdrawn units (if any) come last and are marked.
    Pick one: its form fills in. A withdrawn unit shows the read-only line and every field and button is disabled.
@@ -21,13 +36,26 @@ A section is added per page as it lands.
 12. Ids-only mode (start with `--ini` pointing at a missing file): names show as `unknown 0x...`, pickers are empty, the banner offers "Pick folder...", editing numbers still works.
 13. Switch slot in the slot picker: the unit list reloads for that slot; a half-typed value is dropped.
 
+### Units: layout (gpui-kit remake)
+1. The list is a fixed column: search box (Ctrl+F focuses it, x clears it), rows with name and `Lv N` on the right,
+   `withdrawn` tag, filled highlight on the selected row, `N units` / `N of M units` at the bottom. Up/Down while the
+   search box has focus moves the selection.
+2. The detail has a header (name; class, level and id under it; `read-only` tag on withdrawn units) and sections:
+   Level (Level, EXP in level, with Max HP and growth seed on the section's right), Stats, then Items/Classes/Skills tabs.
+3. Nothing stretches across a wide window: content stops at a fixed width; stat sliders stay inside their column and
+   the number boxes line up in two columns (HP's box lines up with the right column).
+4. Errors show under their field with an icon; the EXP mismatch warning has a `Set` button next to the EXP box.
+5. Items: one row per item (name, forge tag, hex id, `Change...`, `Remove`) and `Add item...` under the list.
+   Skills: chips with an x (tooltip "Remove ..."), `Add skill...` at the end of each list. Classes: current class with
+   `Change class...`, the read-only class list under it. Pickers: search box, `Any type`, rows with name and hex id.
+
 ### Units: stats (plan 4)
 1. Stats show as sliders: HP full width on top, then Str/Mag, Dex/Spd, Def/Res, Cha/Lck side by side. The slider maximum is the unit's level.
 2. Drag a slider: it stops at the level; the number box follows. Letting go is one undo step (Undo lights up once).
 3. Type a value above the level (or `-1`, `abc`) in a stat box, Enter: red message, nothing changes.
 4. Click a slider, then arrow keys: +-1 per press; Shift+arrow: +-5; Home/End: the ends. Each key press is one undo step.
 5. Lower a unit's level below one of its stats: the slider still shows the full value, tagged `above level`; lowering works, raising is refused. A negative stored value is tagged `below 0 (stored)`.
-6. `Reset to loaded` (right of the last row) puts the 9 stats back to the values of the last load/save in one undo step; level, class and items stay. Greyed when nothing changed and on withdrawn units.
+6. `Reset to loaded` (bottom right of the Stats card) puts the 9 stats back to the values of the last load/save in one undo step; level, class and items stay. Greyed when nothing changed and on withdrawn units.
 7. The line `Points N` above the grid is the sum of the 9 stats (red and with the budget when the budget is on, see Settings).
 
 ## Convoy
@@ -85,6 +113,11 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 7. Edit then switch slot: the selection clears; the other slot's flags show.
 8. Ids-only mode: every flag is `unknown 0x...`; search by hex still works.
 9. Ctrl+S then reopen: the flag value persists.
+
+## Settings (gpui-kit remake)
+1. Sections Appearance (Theme Dark/Light and Accent colour as segmented choices, the current one highlighted), Stats
+   (stat budget), Files (save folder with `Change folder...`, names report with `Rebuild names`). Labels line up in one
+   column; help text sits under its control.
 
 ## Settings: stat budget (plan 4)
 1. Settings has a `Stat budget` switch (off by default) and `Points per level` (5). An old settings file without the keys opens with the switch off and 5.

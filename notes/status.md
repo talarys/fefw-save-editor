@@ -3,7 +3,7 @@
 2026-12-22
 
 ## Decided
-- Rust + gpui (gpui 0.3.0, gpui-component 1.0.0), user's choice over iced.
+- Rust + gpui, user's choice over iced. Since 2026-12-22 through the single `gpui-kit` 1.1.0 dependency (gpui 0.3.0 + gpui-component 1.1.0).
 - Version 1 = core pages: Units, Convoy, Player, Supports, Flags.
 - Name tables built from the user's dump plus mods, not copied from the reference.
 
@@ -36,6 +36,12 @@
    Our calls to confirm: Give all tops per-copy items up to N copies (never adds beyond, never removes); Reset to loaded
    is not checked against level/budget; groups start collapsed.
    Branch progress 2026-12-22: all 8 tasks built (stat rules, budget settings, Reset to loaded, convoy groups, group commands, Units sliders, grouped Convoy page, Settings switch + unsaved marker); 220 workspace tests. Awaiting the user's hand pass with the plan-4 sections of `notes/ui-checklist.md` (Units: stats, Convoy: groups, Settings: stat budget, Unsaved marker). Ledger: `.superpowers/sdd/2026-12-22-plan-4-ui-round-2/progress.md`.
+8. UI remake on gpui-kit (branch `ui-gpui-kit`, not pushed), light process (UI only, no save changes):
+   deps swap, shared widgets (`src/ui/widgets.rs`, usage notes at its top), shell + Settings, Units page as the
+   reference page: done 2026-12-22 (220 workspace tests, clippy clean). Checked with the gpui-kit driver
+   (`cargo build -p fefw-app --features driver`, `GPUI_KIT_DRIVER=stdin`, scratch APPDATA, fixtures/run); screenshots in
+   `fixtures/shots/` (git-ignored). User likes the result. Next: Convoy (looks bad now), Player, Supports, Flags rebuilt
+   on the same widgets (one worker per page, copying Units/Settings), then the user's hand pass.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).
