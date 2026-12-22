@@ -1,9 +1,11 @@
 //! The app's state: the open session, the names, and the save flow.
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use fefw_data::{Names, Origin, Sources};
 use fefw_save::error::{Result as SaveResult, SaveError};
 use fefw_save::session::{SaveReport, Session};
+use fefw_save::units;
 
 use super::messages::user_message;
 use super::stats::Budget;
@@ -44,6 +46,8 @@ pub struct AppState {
     pub banner: Option<Banner>,
     /// Stat budget setting (the shell copies it from the config).
     pub budget: Budget,
+    /// Per slot: each unit's nine stats as of the last load or save of that slot.
+    stat_baseline: Vec<BTreeMap<u32, [i16; 9]>>,
 }
 
 fn base_banner(session: &Session, names: &Names) -> Option<Banner> {
@@ -64,14 +68,39 @@ impl AppState {
             .iter()
             .position(|s| s.name == "Auto")
             .unwrap_or(0);
-        AppState {
+        let mut st = AppState {
             banner: base_banner(&l.session, &l.names),
             session: l.session,
             names: l.names,
             slot,
             status: String::new(),
             budget: Budget::default(),
+            stat_baseline: Vec::new(),
+        };
+        st.refresh_baselines();
+        st
+    }
+
+    /// Re-captures the stat baseline of every slot that has no unsaved edits (an edited slot
+    /// keeps the values it had when it was loaded or last saved).
+    pub fn refresh_baselines(&mut self) {
+        let n = self.session.slots().len();
+        self.stat_baseline.resize_with(n, BTreeMap::new);
+        for (i, s) in self.session.slots().iter().enumerate() {
+            if s.dirty {
+                continue;
+            }
+            let mut m = BTreeMap::new();
+            for u in units::list(&s.payload).unwrap_or_default() {
+                m.entry(u.person).or_insert(u.stats);
+            }
+            self.stat_baseline[i] = m;
         }
+    }
+
+    /// The unit's nine stats as of the last load or save of its slot.
+    pub fn baseline_stats(&self, slot: usize, person: u32) -> Option<[i16; 9]> {
+        self.stat_baseline.get(slot)?.get(&person).copied()
     }
 
     pub fn undo(&mut self) -> Option<String> {
@@ -121,6 +150,7 @@ impl AppState {
         match self.session.save(overwrite_newer) {
             Ok(r) => {
                 self.status = format!("Saved {} slot(s)", r.saved.len());
+                self.refresh_baselines();
                 if matches!(self.banner, Some(Banner::ChangedOnDisk(_))) {
                     self.banner = base_banner(&self.session, &self.names);
                 }
@@ -156,6 +186,7 @@ impl AppState {
         if let Err(e) = self.session.reload_unedited() {
             self.status = user_message(&e);
         }
+        self.refresh_baselines();
         let changed = self.dirty_changed_names();
         if !changed.is_empty() {
             self.banner = Some(Banner::ChangedOnDisk(changed.clone()));
@@ -168,6 +199,8 @@ impl AppState {
         let session = Session::open(dir).map_err(|e| user_message(&e))?;
         let name = self.session.slots().get(self.slot).map(|s| s.name.clone());
         self.session = session;
+        self.stat_baseline.clear();
+        self.refresh_baselines();
         self.slot = name
             .and_then(|n| self.session.slots().iter().position(|s| s.name == n))
             .unwrap_or(0);
@@ -192,6 +225,7 @@ impl AppState {
             names.push(self.session.slots()[i].name.clone());
             self.session.reload_slot(i).map_err(|e| user_message(&e))?;
         }
+        self.refresh_baselines();
         if matches!(self.banner, Some(Banner::ChangedOnDisk(_))) {
             self.banner = base_banner(&self.session, &self.names);
         }

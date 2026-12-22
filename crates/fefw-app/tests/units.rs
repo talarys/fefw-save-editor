@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use fefw_app::model::state::{AppState, Loaded};
+use fefw_app::model::state::{AppState, Loaded, SaveOutcome};
 use fefw_app::model::stats::{Budget, points};
 use fefw_app::model::units::*;
 use fefw_data::Names;
@@ -329,4 +329,94 @@ fn duplicate_person_ids_are_refused() {
     assert_eq!(find_unit(&list, 2).unwrap().start, 10);
     assert_eq!(find_unit(&list, 1).unwrap_err(), DUPLICATE);
     assert!(find_unit(&list, 9).is_err());
+}
+
+/// Moves stat `i` of a unit by one inside 0..=level (so the budget-off rules accept it).
+fn bump(st: &mut AppState, slot: usize, u: &Unit, i: usize) {
+    let s = i32::from(u.stats[i]);
+    let new = if s == 0 { 1 } else { s - 1 };
+    set_stat(st, slot, u.person, i, new).unwrap();
+}
+
+#[test]
+fn reset_restores_loaded_stats_in_one_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    bump(&mut st, slot, &u, 2);
+    let n = st.session.undo_len();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_ne!(d.baseline, Some(d.stats));
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().stats, u.stats);
+    assert_eq!(st.session.undo_len(), n + 1);
+    st.undo().unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_ne!(d.stats[1], u.stats[1]);
+    assert_ne!(d.stats[2], u.stats[2]);
+}
+
+#[test]
+fn reset_keeps_other_fields() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 0);
+    let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
+    set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.stats, u.stats);
+    assert_eq!(d.level, new);
+    assert_eq!(d.max_hp, u.max_hp);
+}
+
+#[test]
+fn reset_no_change_no_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let n = st.session.undo_len();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn baseline_moves_on_save() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    let saved = unit_detail(&st, slot, u.person).unwrap().stats;
+    assert!(matches!(st.save(false), SaveOutcome::Saved(_)));
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().baseline, Some(saved));
+    let now = i32::from(saved[1]);
+    set_stat(&mut st, slot, u.person, 1, if now == 0 { 1 } else { now - 1 }).unwrap();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().stats, saved);
+    assert_ne!(saved[1], u.stats[1]);
+}
+
+#[test]
+fn baseline_survives_other_slot_edits() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    st.on_focus();
+    st.reload_changed().unwrap();
+    assert_eq!(st.baseline_stats(slot, u.person), Some(u.stats));
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().baseline, Some(u.stats));
+}
+
+#[test]
+fn reset_withdrawn_refused() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let Some(w) = raw(&st, slot).into_iter().find(|u| u.withdrawn) else {
+        println!("skip: no withdrawn unit in the fixtures");
+        return;
+    };
+    assert_eq!(reset_stats(&mut st, slot, w.person), Err(READ_ONLY.to_string()));
 }
