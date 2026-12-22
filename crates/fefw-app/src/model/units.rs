@@ -17,6 +17,21 @@ pub const STAT_NAMES: [&str; 9] = [
 
 pub const READ_ONLY: &str = "Withdrawn units are read-only in this version";
 
+pub const DUPLICATE: &str =
+    "Two units in this slot share the same person id, so edits could hit the wrong one. This unit is read-only.";
+
+/// The one unit with this person id. Refuses when the id appears more than once.
+pub fn find_unit(units: &[Unit], person: u32) -> Result<&Unit, String> {
+    let mut it = units.iter().filter(|u| u.person == person);
+    let first = it
+        .next()
+        .ok_or_else(|| "That unit is no longer in this slot".to_string())?;
+    if it.next().is_some() {
+        return Err(DUPLICATE.into());
+    }
+    Ok(first)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct UnitRow {
     pub person: u32,
@@ -53,6 +68,8 @@ pub struct UnitDetail {
     pub skill_lists: Vec<Vec<(u32, Label)>>,
     pub growth_seed: Option<u32>,
     pub read_only: bool,
+    /// Another unit in the slot has the same person id (edits are refused).
+    pub duplicate: bool,
 }
 
 fn units_of(st: &AppState, slot: usize) -> Vec<Unit> {
@@ -98,7 +115,9 @@ pub fn exp_mismatch(u: &Unit) -> bool {
 /// The unit found by **person** (never by a remembered offset).
 pub fn unit_detail(st: &AppState, slot: usize, person: u32) -> Option<UnitDetail> {
     let n: &Names = &st.names;
-    let u = units_of(st, slot).into_iter().find(|u| u.person == person)?;
+    let all = units_of(st, slot);
+    let duplicate = matches!(find_unit(&all, person), Err(m) if m == DUPLICATE);
+    let u = all.into_iter().find(|u| u.person == person)?;
     let items = u
         .items
         .iter()
@@ -133,7 +152,8 @@ pub fn unit_detail(st: &AppState, slot: usize, person: u32) -> Option<UnitDetail
             .map(|l| l.iter().map(|&s| (s, n.skill(s))).collect())
             .collect(),
         growth_seed: u.growth_seed,
-        read_only: u.withdrawn,
+        read_only: u.withdrawn || duplicate,
+        duplicate,
     })
 }
 
@@ -153,10 +173,8 @@ fn run(
     what: &str,
     build: impl FnOnce(&Unit) -> Result<UnitEdit, String>,
 ) -> Result<(), String> {
-    let u = units_of(st, slot)
-        .into_iter()
-        .find(|u| u.person == person)
-        .ok_or_else(|| "That unit is no longer in this slot".to_string())?;
+    let all = units_of(st, slot);
+    let u = find_unit(&all, person)?.clone();
     if u.withdrawn {
         return Err(READ_ONLY.into());
     }

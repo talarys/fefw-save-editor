@@ -211,3 +211,31 @@ fn names_come_through_labels() {
         assert!(rows.iter().any(|r| r.name.known));
     }
 }
+
+fn synth_unit(person: u32, start: usize) -> Unit {
+    Unit {
+        start,
+        end: start + 10,
+        flags: 0,
+        person,
+        class: 0,
+        level: 1,
+        exp: 0,
+        max_hp: 10,
+        stats: [0; 9],
+        masteries: vec![],
+        classes: vec![],
+        items: vec![],
+        skill_lists: vec![],
+        growth_seed: None,
+        withdrawn: false,
+    }
+}
+
+#[test]
+fn duplicate_person_ids_are_refused() {
+    let list = vec![synth_unit(1, 0), synth_unit(2, 10), synth_unit(1, 20)];
+    assert_eq!(find_unit(&list, 2).unwrap().start, 10);
+    assert_eq!(find_unit(&list, 1).unwrap_err(), DUPLICATE);
+    assert!(find_unit(&list, 9).is_err());
+}

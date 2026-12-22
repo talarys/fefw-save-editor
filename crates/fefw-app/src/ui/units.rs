@@ -16,7 +16,7 @@ use super::widgets::{inferred_badge, inline_error};
 use crate::model::search::{Picker, Query, shown};
 use crate::model::state::AppState;
 use crate::model::units::{
-    self as m, READ_ONLY, STAT_NAMES, UnitDetail, UnitRow, unit_detail, unit_rows,
+    self as m, DUPLICATE, READ_ONLY, STAT_NAMES, UnitDetail, UnitRow, unit_detail, unit_rows,
 };
 
 const LEVEL: usize = 0;
@@ -473,7 +473,9 @@ impl UnitsView {
                         .child(format!("{}  {:08x}", shown(&d.class), d.person)),
                 ),
         );
-        if d.read_only {
+        if d.duplicate {
+            col = col.child(div().text_color(cx.theme().warning).child(DUPLICATE));
+        } else if d.read_only {
             col = col.child(div().text_color(cx.theme().warning).child(READ_ONLY));
         }
         if let Some(n) = &self.notice {
