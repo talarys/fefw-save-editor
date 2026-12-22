@@ -15,9 +15,11 @@
    Tasks 6-8 (convoy, flags, supports) and the tree stack fix done 2026-12-22. Task 9 (session: undo,
    verification, backups, safe writes) done 2026-12-22. Whole-branch review fixes done 2026-12-22 (60 tests). Next: plan 2.
    Detailed ledger: `.superpowers/sdd/2026-12-20-plan-1-save-engine/progress.md` (git-ignored).
+5. Plan 2 (name tables, `fefw-data`): plan 2 written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks).
 
 ## Pending
-- Whole-branch review of plan 1, then write plan 2 (name tables).
+- Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
 - Reference clone now at the session scratchpad; the oracle's default path in tools/oracle/run.ps1 is stale (pass -Reference; the reference sources sit at the repo root, not in src).
 
 ## Review follow-ups (plan 1)
