@@ -11,6 +11,7 @@ use crate::error::{Result, SaveError};
 use crate::hash::fnv1_32;
 
 const MAX_DEPTH: usize = 1000;
+const WALK_STACK: usize = 64 << 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Node {
@@ -49,7 +50,20 @@ fn rejected(msg: String) -> SaveError {
 }
 
 impl Tree {
+    /// Parses the payload. The walk is recursive (embedded saves nest hundreds deep),
+    /// so it runs on its own thread with a large stack; callers need no special stack.
     pub fn read(payload: &[u8]) -> Result<Tree> {
+        std::thread::scope(|sc| {
+            std::thread::Builder::new()
+                .stack_size(WALK_STACK)
+                .spawn_scoped(sc, || Tree::read_inner(payload))
+                .map_err(SaveError::from)?
+                .join()
+                .map_err(|_| SaveError::Corrupt("the object walk failed".into()))?
+        })
+    }
+
+    fn read_inner(payload: &[u8]) -> Result<Tree> {
         let mut t = Tree {
             payload: payload.to_vec(),
             nodes: Vec::new(),

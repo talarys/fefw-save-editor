@@ -161,3 +161,20 @@ fn reading_the_largest_fixture_is_fast() {
     #[cfg(not(debug_assertions))]
     assert!(took.as_millis() < 100, "{took:?}");
 }
+
+#[test]
+fn deeply_nested_slot_parses_on_a_small_stack() {
+    let Some((name, raw)) = fixture_slots().into_iter().find(|(n, _)| n == "Manual1") else {
+        return;
+    };
+    let payload = payload_of(&raw);
+    let h = std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || Tree::read(&payload).map(|t| t.nodes.len()))
+        .unwrap();
+    let n = h
+        .join()
+        .unwrap_or_else(|_| panic!("{name}: overflowed"))
+        .unwrap();
+    assert!(n > 0);
+}

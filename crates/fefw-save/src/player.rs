@@ -124,18 +124,8 @@ fn collect(bytes: &[u8], start: usize, depth: usize, out: &mut Vec<usize>) -> Re
 /// Offsets of every (mode, difficulty) byte pair the save keeps: the top-level
 /// Header, the `GameUserData` copy and the copy inside each embedded save.
 pub fn settings_offsets(p: &Payload) -> Result<Vec<usize>> {
-    // The tree walk is recursive and runs once per embedded save: give it room.
-    let mut out = std::thread::scope(|sc| {
-        std::thread::Builder::new()
-            .stack_size(64 << 20)
-            .spawn_scoped(sc, || {
-                let mut out = Vec::new();
-                collect(&p.bytes, 0, 0, &mut out).map(|()| out)
-            })
-            .map_err(SaveError::from)?
-            .join()
-            .map_err(|_| SaveError::Corrupt("settings scan failed".into()))?
-    })?;
+    let mut out = Vec::new();
+    collect(&p.bytes, 0, 0, &mut out)?;
     out.sort_unstable();
     out.dedup();
     Ok(out)
