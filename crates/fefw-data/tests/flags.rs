@@ -87,3 +87,24 @@ fn flags_from_dump() {
     // hash itself is proven by the lists that resolve almost completely)
     assert!(hit * 100 >= hashes.len() * 35, "{hit} of {}", hashes.len());
 }
+
+#[test]
+fn support_conversation_flags_are_inferred() {
+    let mut raw = RawData::default();
+    raw.strings.insert("支援会話_甲_乙_C".into());
+    raw.upsert(
+        Kind::Unit,
+        RawRow {
+            key: "PID_甲".into(),
+            ..RawRow::default()
+        },
+    );
+    let units = HashMap::new();
+    let sup = fefw_data::supports::build(&raw, &units);
+    assert!(!sup.pairs.is_empty());
+    let mut report = BuildReport::default();
+    let flags = build(&raw, &units, &sup, &mut report);
+    let e = &flags[&id_hash("支援会話_甲_乙_C")];
+    assert!(e.inferred);
+    assert!(e.name.as_deref().unwrap().starts_with("Support"));
+}

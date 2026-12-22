@@ -88,7 +88,8 @@ pub fn build(
                 &mut out,
                 key,
                 Some(format!("Support {a} \u{2013} {b} ({rank})")),
-                pair.inferred,
+                // the hash of this pattern is not verified against any real save
+                true,
             );
         }
     }
