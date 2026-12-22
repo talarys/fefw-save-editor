@@ -1,6 +1,7 @@
 mod common;
 use common::*;
-use fefw_app::model::state::{AppState, Loaded};
+use fefw_app::model::state::{AppState, Loaded, SaveOutcome};
+use fefw_app::model::stats::{Budget, points};
 use fefw_app::model::units::*;
 use fefw_data::Names;
 use fefw_save::units::{self, Unit};
@@ -72,9 +73,10 @@ fn inline_refusals() {
         set_level(&mut st, slot, p, "abc"),
         set_level(&mut st, slot, p, ""),
         set_exp_in_level(&mut st, slot, p, "100"),
-        set_stat(&mut st, slot, p, 1, "256"),
-        set_stat(&mut st, slot, p, 1, "-1"),
-        set_stat(&mut st, slot, p, 9, "1"),
+        set_stat(&mut st, slot, p, 1, 256),
+        set_stat(&mut st, slot, p, 1, -1),
+        set_stat(&mut st, slot, p, 9, 1),
+        parse_stat("abc").map(|_| ()),
     ] {
         assert!(r.is_err());
     }
@@ -82,23 +84,112 @@ fn inline_refusals() {
 }
 
 #[test]
-fn hp_overflow_refused() {
+fn hp_stat_moves_max_hp() {
     let Some((_t, mut st)) = state() else { return };
     let slot = st.slot;
     let u = active(&st)[0].clone();
     let n = st.session.undo_len();
-    // stat gains are at most 255; push max HP past 999 by picking a unit near the top is not
-    // possible on fixtures, so check the lower bound path: the command never panics and an
-    // accepted value moves max HP by the same amount.
-    let r = set_stat(&mut st, slot, u.person, 0, "255");
+    let r = set_stat(&mut st, slot, u.person, 0, i32::from(u.level));
     let d = unit_detail(&st, slot, u.person).unwrap();
     match r {
         Ok(()) => assert_eq!(
             i64::from(d.max_hp),
-            i64::from(u.max_hp) + 255 - i64::from(u.stats[0])
+            i64::from(u.max_hp) + i64::from(u.level) - i64::from(u.stats[0])
         ),
         Err(_) => assert_eq!(st.session.undo_len(), n),
     }
+}
+
+/// First active unit with a non-HP stat index satisfying `pick`.
+fn find_stat(st: &AppState, pick: impl Fn(&Unit, usize) -> bool) -> Option<(Unit, usize)> {
+    active(st).into_iter().find_map(|u| {
+        (1..9).find(|&i| pick(&u, i)).map(|i| (u.clone(), i))
+    })
+}
+
+#[test]
+fn budget_off_level_cap() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let Some((u, i)) = find_stat(&st, |u, i| i32::from(u.stats[i]) < i32::from(u.level)) else {
+        println!("skip: no unit with a stat below its level");
+        return;
+    };
+    set_stat(&mut st, slot, u.person, i, i32::from(u.level)).unwrap();
+    let n = st.session.undo_len();
+    assert!(set_stat(&mut st, slot, u.person, i, i32::from(u.level) + 1).is_err());
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn budget_on_refuses_raise_allows_lower() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    st.budget = Budget { on: true, per_level: 1 };
+    let Some((u, up)) = active(&st).into_iter().find_map(|u| {
+        if points(&u.stats) <= i32::from(u.level) {
+            return None;
+        }
+        let up = (1..9).find(|&i| i32::from(u.stats[i]) < i32::from(u.level))?;
+        (1..9).any(|i| i != up && u.stats[i] >= 1).then_some((u.clone(), up))
+    }) else {
+        println!("skip: no unit over a one-point-per-level budget");
+        return;
+    };
+    let n = st.session.undo_len();
+    let e = set_stat(&mut st, slot, u.person, up, i32::from(u.stats[up]) + 1).unwrap_err();
+    assert!(e.contains("over its stat budget"), "{e}");
+    assert_eq!(st.session.undo_len(), n);
+    let down = (1..9).find(|&i| i != up && u.stats[i] >= 1).unwrap();
+    set_stat(&mut st, slot, u.person, down, i32::from(u.stats[down]) - 1).unwrap();
+    assert_eq!(st.session.undo_len(), n + 1);
+    st.budget = Budget { on: true, per_level: 50 };
+    set_stat(&mut st, slot, u.person, up, i32::from(u.stats[up]) + 1).unwrap();
+}
+
+#[test]
+fn same_value_no_step_even_when_over() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    st.budget = Budget { on: true, per_level: 1 };
+    let n = st.session.undo_len();
+    for u in active(&st) {
+        for i in 1..9 {
+            set_stat(&mut st, slot, u.person, i, i32::from(u.stats[i])).unwrap();
+        }
+    }
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn level_drop_leaves_stats() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let Some((u, i)) = find_stat(&st, |u, i| {
+        u.level > 1 && u.stats[i] >= 2 && i32::from(u.stats[i]) <= i32::from(u.level)
+    }) else {
+        println!("skip: no suitable unit");
+        return;
+    };
+    let s = u.stats[i];
+    set_level(&mut st, slot, u.person, &(s - 1).to_string()).unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.stats, u.stats);
+    assert!(set_stat(&mut st, slot, u.person, i, i32::from(s) + 1).is_err());
+    set_stat(&mut st, slot, u.person, i, i32::from(s) - 1).unwrap();
+}
+
+#[test]
+fn detail_has_points_and_budget() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.points, points(&d.stats));
+    assert_eq!(d.budget, None);
+    st.budget = Budget { on: true, per_level: 5 };
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.budget, Some(u32::from(u.level) * 5));
 }
 
 #[test]
@@ -238,4 +329,94 @@ fn duplicate_person_ids_are_refused() {
     assert_eq!(find_unit(&list, 2).unwrap().start, 10);
     assert_eq!(find_unit(&list, 1).unwrap_err(), DUPLICATE);
     assert!(find_unit(&list, 9).is_err());
+}
+
+/// Moves stat `i` of a unit by one inside 0..=level (so the budget-off rules accept it).
+fn bump(st: &mut AppState, slot: usize, u: &Unit, i: usize) {
+    let s = i32::from(u.stats[i]);
+    let new = if s == 0 { 1 } else { s - 1 };
+    set_stat(st, slot, u.person, i, new).unwrap();
+}
+
+#[test]
+fn reset_restores_loaded_stats_in_one_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    bump(&mut st, slot, &u, 2);
+    let n = st.session.undo_len();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_ne!(d.baseline, Some(d.stats));
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().stats, u.stats);
+    assert_eq!(st.session.undo_len(), n + 1);
+    st.undo().unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_ne!(d.stats[1], u.stats[1]);
+    assert_ne!(d.stats[2], u.stats[2]);
+}
+
+#[test]
+fn reset_keeps_other_fields() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 0);
+    let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
+    set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.stats, u.stats);
+    assert_eq!(d.level, new);
+    assert_eq!(d.max_hp, u.max_hp);
+}
+
+#[test]
+fn reset_no_change_no_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let n = st.session.undo_len();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn baseline_moves_on_save() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    let saved = unit_detail(&st, slot, u.person).unwrap().stats;
+    assert!(matches!(st.save(false), SaveOutcome::Saved(_)));
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().baseline, Some(saved));
+    let now = i32::from(saved[1]);
+    set_stat(&mut st, slot, u.person, 1, if now == 0 { 1 } else { now - 1 }).unwrap();
+    reset_stats(&mut st, slot, u.person).unwrap();
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().stats, saved);
+    assert_ne!(saved[1], u.stats[1]);
+}
+
+#[test]
+fn baseline_survives_other_slot_edits() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    bump(&mut st, slot, &u, 1);
+    st.on_focus();
+    st.reload_changed().unwrap();
+    assert_eq!(st.baseline_stats(slot, u.person), Some(u.stats));
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().baseline, Some(u.stats));
+}
+
+#[test]
+fn reset_withdrawn_refused() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let Some(w) = raw(&st, slot).into_iter().find(|u| u.withdrawn) else {
+        println!("skip: no withdrawn unit in the fixtures");
+        return;
+    };
+    assert_eq!(reset_stats(&mut st, slot, w.person), Err(READ_ONLY.to_string()));
 }

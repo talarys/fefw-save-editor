@@ -16,11 +16,14 @@
 //!   the pool by the game (3 in the dump); adding one of those lands in a slot the game ignores.
 //! - Materials are the run of consecutive item rows with kind 14, 0 uses and usage 13, 20 or 22
 //!   (two trial items inside the run, marked by their key, are left out).
+use std::collections::HashSet;
+
 use fefw_data::{Category, ItemInfo, Label, Names};
 use fefw_save::convoy::{self, Convoy, Slot};
 use fefw_save::session::Session;
 use fefw_save::units::Item;
 
+use super::search::Query;
 use super::state::AppState;
 
 /// Most copies in one stacking slot.
@@ -49,6 +52,7 @@ pub struct ConvoyRow {
     pub own_slot: Option<bool>,
     pub inferred: bool,
     pub search_text: String,
+    pub group: GroupKey,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +128,7 @@ pub fn view(s: &Session, slot: usize, n: &Names) -> (Health, Vec<ConvoyRow>, usi
         return (h, Vec::new(), 0);
     };
     let free = c.slots.iter().filter(|s| is_empty(s)).count();
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
     let rows = c
         .slots
         .iter()
@@ -148,6 +153,7 @@ pub fn view(s: &Session, slot: usize, n: &Names) -> (Health, Vec<ConvoyRow>, usi
                 own_slot: info.map(|i| i.own_slot || it.extra.is_some()),
                 inferred: info.is_some_and(|i| i.own_slot_inferred),
                 search_text,
+                group: group_of(n, &mats, it.id),
             })
         })
         .collect();
@@ -342,57 +348,268 @@ pub fn materials(n: &Names) -> Vec<u32> {
         .collect()
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct MaterialsReport {
-    pub set: usize,
-    pub added: usize,
-    /// Left alone because their slot holds another item.
-    pub blocked: usize,
-}
-
-/// Every material set to `qty` (added in its home slot when absent).
-pub fn all_materials(
-    c: &Convoy,
-    n: &Names,
-    qty: u16,
-) -> Result<(Convoy, MaterialsReport), String> {
+fn check_group_qty(n: &Names, qty: u16) -> Result<(), String> {
     if qty == 0 || qty > STACK_MAX {
         return Err(format!("Quantity must be from 1 to {STACK_MAX}"));
     }
     if n.tables.is_none() {
         return Err("Needs the name tables to know how this item is stored".into());
     }
-    let mats = materials(n);
-    if mats.is_empty() {
-        return Err("No materials found in the name tables".into());
-    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GroupSetReport {
+    pub set: usize,
+    /// Per-copy items and forged copies, left alone.
+    pub skipped: usize,
+}
+
+/// Sets every stacking item of a group that is already in the convoy to `qty`.
+pub fn set_group_qty(
+    c: &Convoy,
+    n: &Names,
+    key: GroupKey,
+    qty: u16,
+) -> Result<(Convoy, GroupSetReport), String> {
+    check_group_qty(n, qty)?;
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
     let mut out = c.clone();
-    let mut r = MaterialsReport::default();
-    for id in mats {
+    let mut r = GroupSetReport::default();
+    for (k, s) in c.slots.iter().enumerate() {
+        let Some(it) = s.item.as_ref().filter(|_| !is_empty(s)) else {
+            continue;
+        };
+        if group_of(n, &mats, it.id) != key {
+            continue;
+        }
+        if it.extra.is_some() || n.item_info(it.id).is_none_or(|i| i.own_slot) {
+            r.skipped += 1;
+        } else {
+            out.slots[k].qty = qty;
+            r.set += 1;
+        }
+    }
+    Ok((out, r))
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct GiveReport {
+    /// Existing stacks set to the quantity.
+    pub set: usize,
+    pub added_stacks: usize,
+    pub added_copies: usize,
+    /// Copies the per-copy items needed to reach the quantity.
+    pub copies_needed: usize,
+    /// Empty slots below [`GEAR_POOL_END`] before the run.
+    pub pool_free: usize,
+    /// Items left out because the pool had too few free slots (counted per item).
+    pub no_room: usize,
+    /// Stacking items whose slot could not be worked out.
+    pub no_home: usize,
+    /// Stacking items whose slot holds another item (or whose stack sits in the wrong slot).
+    pub blocked: usize,
+}
+
+impl GiveReport {
+    pub fn refused(&self) -> usize {
+        self.no_room + self.no_home + self.blocked
+    }
+}
+
+/// Sets each of `ids` to `qty`: stacks are set (added in their home slot when absent);
+/// per-copy items are topped up to `qty` plain copies (never more, never removed), all copies
+/// or none. Home slots are learned from `c`.
+pub fn give_all(
+    c: &Convoy,
+    n: &Names,
+    ids: &[u32],
+    qty: u16,
+) -> Result<(Convoy, GiveReport), String> {
+    check_group_qty(n, qty)?;
+    let pool_end = c.slots.len().min(GEAR_POOL_END);
+    let free: Vec<usize> = (0..pool_end).filter(|&k| is_empty(&c.slots[k])).collect();
+    let mut r = GiveReport {
+        pool_free: free.len(),
+        ..GiveReport::default()
+    };
+    let mut free_at = 0;
+    let mut out = c.clone();
+    for &id in ids {
+        let Some(info) = n.item_info(id) else {
+            r.blocked += 1;
+            continue;
+        };
+        if info.own_slot {
+            let have = c
+                .slots
+                .iter()
+                .filter(|s| {
+                    !is_empty(s) && s.item.as_ref().is_some_and(|i| i.id == id && i.extra.is_none())
+                })
+                .count();
+            let need = usize::from(qty).saturating_sub(have);
+            r.copies_needed += need;
+            if need == 0 {
+                continue;
+            }
+            if free.len() - free_at < need {
+                r.no_room += 1;
+                continue;
+            }
+            for &k in &free[free_at..free_at + need] {
+                out.slots[k] = Slot {
+                    qty: 1,
+                    item: Some(plain(id)),
+                };
+            }
+            free_at += need;
+            r.added_copies += need;
+            continue;
+        }
         match stack_slot(c, n, id) {
             Ok(Some(k)) => {
                 out.slots[k].qty = qty;
                 r.set += 1;
-                continue;
             }
-            Ok(None) => {}
-            Err(_) => {
-                r.blocked += 1;
-                continue;
-            }
-        }
-        let k = home_slot(c, n, id)?;
-        if is_empty(&c.slots[k]) {
-            out.slots[k] = Slot {
-                qty,
-                item: Some(plain(id)),
-            };
-            r.added += 1;
-        } else {
-            r.blocked += 1;
+            Err(_) => r.blocked += 1,
+            Ok(None) => match home_slot(c, n, id) {
+                Err(_) => r.no_home += 1,
+                Ok(k) if !is_empty(&c.slots[k]) => r.blocked += 1,
+                Ok(k) => {
+                    out.slots[k] = Slot {
+                        qty,
+                        item: Some(plain(id)),
+                    };
+                    r.added_stacks += 1;
+                }
+            },
         }
     }
     Ok((out, r))
+}
+
+/// An item-type group of the convoy page. The derived order is the display order: kinds
+/// ascending, then materials, then items the tables do not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GroupKey {
+    Kind(u8),
+    Materials,
+    Unknown,
+}
+
+/// Generic plural words for item kinds (written by us, not taken from the game).
+pub const KIND_LABELS: &[(u8, &str)] = &[
+    (0, "Swords"),
+    (1, "Lances"),
+    (2, "Axes"),
+    (3, "Bows"),
+    (4, "Gauntlets"),
+    (6, "Spells"),
+    (7, "Monster attacks"),
+];
+
+pub fn group_label(key: GroupKey) -> String {
+    match key {
+        GroupKey::Materials => "Materials".into(),
+        GroupKey::Unknown => "Unknown type".into(),
+        GroupKey::Kind(k) => KIND_LABELS
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map_or_else(|| format!("Type {k}"), |(_, l)| (*l).to_string()),
+    }
+}
+
+pub fn group_of(n: &Names, mats: &HashSet<u32>, id: u32) -> GroupKey {
+    if mats.contains(&id) {
+        GroupKey::Materials
+    } else {
+        n.item_info(id).map_or(GroupKey::Unknown, |i| GroupKey::Kind(i.kind))
+    }
+}
+
+/// Every group of every item in the names, sorted and without repeats.
+pub fn all_groups(n: &Names) -> Vec<GroupKey> {
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
+    let mut v: Vec<GroupKey> = n
+        .all(Category::Item)
+        .into_iter()
+        .map(|(id, _)| group_of(n, &mats, id))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Every item id of a group, in item-table row order.
+pub fn group_items(n: &Names, key: GroupKey) -> Vec<u32> {
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
+    let mut v: Vec<(u32, u32)> = n
+        .all(Category::Item)
+        .into_iter()
+        .filter(|(id, _)| group_of(n, &mats, *id) == key)
+        .map(|(id, _)| (n.item_info(id).map_or(u32::MAX, |i| i.row), id))
+        .collect();
+    v.sort_unstable();
+    v.into_iter().map(|(_, id)| id).collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    Header {
+        key: GroupKey,
+        label: String,
+        count: usize,
+        open: bool,
+    },
+    Row(ConvoyRow),
+}
+
+/// The page's lines: a header per group, rows under open groups. A search shows only groups
+/// with a match, all open; clearing it brings back `collapsed`.
+pub fn lines(
+    groups: &[GroupKey],
+    rows: &[ConvoyRow],
+    q: &Query,
+    collapsed: &HashSet<GroupKey>,
+) -> Vec<Line> {
+    let hit = |r: &ConvoyRow| {
+        q.words.iter().all(|w| {
+            r.search_text.to_lowercase().contains(w.as_str())
+                || format!("{:08x}", r.id).contains(w.trim_start_matches("0x"))
+        })
+    };
+    let searching = !q.words.is_empty();
+    let mut keys: Vec<GroupKey> = groups.iter().copied().chain(rows.iter().map(|r| r.group)).collect();
+    keys.sort();
+    keys.dedup();
+    let mut out = Vec::new();
+    for key in keys {
+        let mine: Vec<&ConvoyRow> = rows.iter().filter(|r| r.group == key && hit(r)).collect();
+        if searching && mine.is_empty() {
+            continue;
+        }
+        let open = searching || !collapsed.contains(&key);
+        out.push(Line::Header {
+            key,
+            label: group_label(key),
+            count: mine.len(),
+            open,
+        });
+        if open {
+            out.extend(mine.into_iter().cloned().map(Line::Row));
+        }
+    }
+    out
+}
+
+/// The slot's convoy as stored now (for dry runs in dialogs).
+pub fn read_convoy(st: &AppState, slot: usize) -> Option<Convoy> {
+    st.session
+        .slots()
+        .get(slot)
+        .and_then(|s| convoy::read(&s.payload).ok())
+        .flatten()
 }
 
 /// Reads the slot's convoy, refuses unless it is healthy, applies `f` and records the edit.

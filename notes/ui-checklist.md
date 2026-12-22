@@ -9,7 +9,7 @@ A section is added per page as it lands.
 2. Type in the search box: the list narrows as you type (name, key or hex id). Clear it: all units are back.
 3. Level field: type `30`, Enter. The list row and Undo/Save light up. A yellow line says the EXP no longer matches.
    Type 0-99 in EXP and press Enter (or Set): the line goes away.
-4. Bad input (`abc`, `0`, `100` for level; `100` for EXP; `256` for a stat): a red message under the field, nothing changes, Undo does not light up.
+4. Bad input (`abc`, `0`, `100` for level; `100` for EXP): a red message under the field, nothing changes, Undo does not light up. (Stat input: see the next block.)
 5. Set the same level again: nothing is recorded (Undo stays as it was).
 6. Click away from a field with half-typed text, then back: it shows the stored value, not the old text.
 7. Items tab: Change opens a picker filtered to the item's type; tick "any type" to widen it; search narrows it; click an entry to apply.
@@ -21,6 +21,15 @@ A section is added per page as it lands.
 12. Ids-only mode (start with `--ini` pointing at a missing file): names show as `unknown 0x...`, pickers are empty, the banner offers "Pick folder...", editing numbers still works.
 13. Switch slot in the slot picker: the unit list reloads for that slot; a half-typed value is dropped.
 
+### Units: stats (plan 4)
+1. Stats show as sliders: HP full width on top, then Str/Mag, Dex/Spd, Def/Res, Cha/Lck side by side. The slider maximum is the unit's level.
+2. Drag a slider: it stops at the level; the number box follows. Letting go is one undo step (Undo lights up once).
+3. Type a value above the level (or `-1`, `abc`) in a stat box, Enter: red message, nothing changes.
+4. Click a slider, then arrow keys: +-1 per press; Shift+arrow: +-5; Home/End: the ends. Each key press is one undo step.
+5. Lower a unit's level below one of its stats: the slider still shows the full value, tagged `above level`; lowering works, raising is refused. A negative stored value is tagged `below 0 (stored)`.
+6. `Reset to loaded` (right of the last row) puts the 9 stats back to the values of the last load/save in one undo step; level, class and items stay. Greyed when nothing changed and on withdrawn units.
+7. The line `Points N` above the grid is the sum of the 9 stats (red and with the budget when the budget is on, see Settings).
+
 ## Convoy
 1. Open Convoy. Rows show slot number, name, quantity, forge level and a "per copy" / "stack" marker with an "inferred" badge. The free-slot count is on the top bar.
 2. Search narrows the rows. Scroll the whole list: smooth.
@@ -28,13 +37,22 @@ A section is added per page as it lands.
 4. Add item: pick an item, set a quantity, click it. A weapon-type item adds that many copies in free slots (quantity 1 each). A stacking item adds to its stack or into its own slot.
    If the app cannot tell which slot a stacking item belongs in (few stacks around it), it says so and changes nothing.
 5. Add more copies than free slots: refused with a message, nothing changes.
-6. All materials...: enter a quantity; the status bar says how many were set, added, skipped. Every material row now shows that quantity.
+6. (Replaced by the group buttons, see the next block.)
 7. Undo restores each step; Ctrl+S then reopen: the convoy keeps the changes.
-8. Ids-only mode: Add item and All materials are greyed out; the note explains it; changing a quantity of an existing row still works.
+8. Ids-only mode: Add item and the group buttons are greyed out; the note explains it; changing a quantity of an existing row still works.
 9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
 10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.
 
 Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
+
+### Convoy: groups (plan 4)
+1. Groups start collapsed; each header shows the type and its item count. Click a header: it opens/closes. Switch page and back: it stays as left.
+2. Search opens the groups that have a match and shows only those rows; clearing the search brings back your open/closed state. Every type is listed even with 0 items.
+3. `Set qty...` on a weapon group: the dialog preview says everything is skipped; Apply changes nothing. On a stacking group: sets the stacks already present, status bar reports set/skipped, one undo step.
+4. `Set quantity of all...` shows "Set quantity of each to N" and a preview (sets, adds, free slots); changing the number updates the preview at once. Apply: status `N items set to N (...)`. Per-copy items are topped up to N copies, never beyond, never removed.
+5. On a nearly full convoy the preview shows a yellow warning with the refused counts; Apply reports them. Cancel changes nothing. A bad quantity (`0`, `1000`, `x`) shows a red message and disables Apply.
+6. Materials, `Set quantity of all...` does what the old All materials did. Undo restores in one step.
+7. Ids-only mode: the group buttons are greyed.
 
 ## Player
 1. Open Player. Header shows lord (or `route <code>`), part and chapter. Gold, Renown EXP, Karma shards and Playthrough show the stored numbers.
@@ -67,3 +85,14 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 7. Edit then switch slot: the selection clears; the other slot's flags show.
 8. Ids-only mode: every flag is `unknown 0x...`; search by hex still works.
 9. Ctrl+S then reopen: the flag value persists.
+
+## Settings: stat budget (plan 4)
+1. Settings has a `Stat budget` switch (off by default) and `Points per level` (5). An old settings file without the keys opens with the switch off and 5.
+2. Switch on: Units shows `Points N / B (level L x 5)` at once; no unit changes (Undo stays grey).
+3. A unit over budget shows the line in red; raising a stat is refused with the message, lowering works.
+4. Points per level: `0`, `51`, `x` give a red message under the field and change nothing; leaving the field restores the stored number. `12` changes the budget at once.
+5. Restart: both settings are kept.
+
+## Unsaved marker (plan 4)
+1. Edit anything: the slot button shows a dot, the top-bar `N unsaved` is yellow, the status bar says `1 slot unsaved`, on every page.
+2. Save clears all three.

@@ -6,5 +6,6 @@ pub mod player;
 pub mod slots;
 pub mod supports;
 pub mod state;
+pub mod stats;
 pub mod units;
 pub mod search;

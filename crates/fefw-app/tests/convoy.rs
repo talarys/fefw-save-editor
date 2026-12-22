@@ -1,6 +1,8 @@
 mod common;
 use common::*;
 use fefw_app::model::convoy::*;
+use fefw_app::model::search::Query;
+use std::collections::HashSet;
 use fefw_app::model::state::{AppState, Loaded};
 use fefw_data::tables::{Entry, NameTables};
 use fefw_data::{Category, ItemInfo, Names, Origin};
@@ -31,13 +33,19 @@ fn info(kind: u8, usage: u8, own_slot: bool, row: u32) -> ItemInfo {
     }
 }
 
-/// Three gear items (rows 0-2) and ten stacking materials (rows 10-19).
+/// Three gear items (rows 0-2), two kind-4 per-copy items, one kind-9 stack and ten stacking materials (rows 10-19).
 fn synth() -> Names {
     let mut t = NameTables::default();
     for (i, id) in GEAR.iter().enumerate() {
         t.items.insert(*id, entry(&format!("G{i}")));
         t.item_info.insert(*id, info(1, 1, true, i as u32));
     }
+    for (i, id) in [110u32, 111].iter().enumerate() {
+        t.items.insert(*id, entry(&format!("K{i}")));
+        t.item_info.insert(*id, info(4, 1, true, 3 + i as u32));
+    }
+    t.items.insert(300, entry("X0"));
+    t.item_info.insert(300, info(9, 1, false, 30));
     for (i, id) in STACKS.iter().enumerate() {
         t.items.insert(*id, entry(&format!("S{i}")));
         t.item_info.insert(*id, info(14, 13, false, 10 + i as u32));
@@ -159,7 +167,8 @@ fn ids_only_refuses_add_allows_qty() {
     let n = Names::ids_only("test");
     let c = with_stacks();
     assert!(add(&c, &n, 200, 1).is_err());
-    assert!(all_materials(&c, &n, 5).is_err());
+    assert!(give_all(&c, &n, &[200], 5).is_err());
+    assert!(set_group_qty(&c, &n, GroupKey::Materials, 5).is_err());
     let d = set_qty(&c, &n, 10 + OFFSET, 9).unwrap();
     assert_eq!(d.slots[10 + OFFSET].qty, 9);
     assert_eq!(remove(&c, 10 + OFFSET).unwrap().slots[10 + OFFSET].qty, 0);
@@ -225,28 +234,29 @@ fn stack_in_pool_or_wrong_slot_is_not_counted() {
     c.slots[10 + OFFSET] = Slot { qty: 0, item: None };
     put(&mut c, 10 + 1 + OFFSET + 50, 200, 3);
     assert!(add(&c, &n, 200, 1).is_err());
-    // all_materials counts it as blocked, and does not report it as set
-    let (d, r) = all_materials(&c, &n, 5).unwrap();
+    // give_all counts it as blocked, and does not report it as set
+    let (d, r) = give_all(&c, &n, &group_items(&n, GroupKey::Materials), 5).unwrap();
     assert_eq!(r.blocked, 1);
     assert_eq!(r.set, 6);
-    assert_eq!(r.added, 3);
+    assert_eq!(r.added_stacks, 3);
     assert_eq!(d.slots[10 + 1 + OFFSET + 50].qty, 3);
 }
 
 #[test]
-fn all_materials_synthetic() {
+fn give_all_materials_matches_old_counts() {
     let n = synth();
     assert_eq!(materials(&n).len(), 10);
     let c = with_stacks();
-    let (d, r) = all_materials(&c, &n, 5).unwrap();
-    assert_eq!((r.set, r.added, r.blocked), (7, 3, 0));
+    let mats = group_items(&n, GroupKey::Materials);
+    let (d, r) = give_all(&c, &n, &mats, 5).unwrap();
+    assert_eq!((r.set, r.added_stacks, r.blocked), (7, 3, 0));
     for (i, id) in STACKS.iter().enumerate() {
         let k = 10 + i + OFFSET;
         assert_eq!(d.slots[k].qty, 5);
         assert_eq!(d.slots[k].item.as_ref().unwrap().id, *id);
     }
-    assert!(all_materials(&c, &n, 0).is_err());
-    assert!(all_materials(&c, &n, 1000).is_err());
+    assert!(give_all(&c, &n, &mats, 0).is_err());
+    assert!(give_all(&c, &n, &mats, 1000).is_err());
 }
 
 fn state_with(names: Names) -> Option<(tempfile::TempDir, AppState)> {
@@ -297,8 +307,8 @@ fn materials_count_from_dump() {
     let Some((_t, mut st)) = state_with(n.clone()) else { return };
     let slot = st.slot;
     apply_convoy(&mut st, slot, |c| {
-        let (d, r) = all_materials(c, &n, 5)?;
-        println!("set {} added {} blocked {}", r.set, r.added, r.blocked);
+        let (d, r) = give_all(c, &n, &mats, 5)?;
+        println!("set {} added {} blocked {}", r.set, r.added_stacks, r.blocked);
         Ok(d)
     })
     .unwrap();
@@ -351,5 +361,240 @@ fn game_written_saves_are_not_damaged() {
     for i in 0..st.session.slots().len() {
         let (h, _, _) = view(&st.session, i, &n);
         assert!(!matches!(h, Health::Damaged(_)), "{}", st.session.slots()[i].name);
+    }
+}
+
+#[test]
+fn rows_carry_their_group() {
+    let n = synth();
+    let Some((_t, mut st)) = state_with(n.clone()) else { return };
+    let slot = st.slot;
+    apply_convoy(&mut st, slot, |c| {
+        let mut d = c.clone();
+        for s in d.slots.iter_mut() {
+            *s = Slot { qty: 0, item: None };
+        }
+        put(&mut d, 0, 100, 1);
+        put(&mut d, 1, 300, 4);
+        put(&mut d, 2, 203, 2);
+        Ok(d)
+    })
+    .unwrap();
+    let (_, rows, _) = view(&st.session, slot, &n);
+    let g: Vec<_> = rows.iter().map(|r| r.group).collect();
+    assert_eq!(g, vec![GroupKey::Kind(1), GroupKey::Kind(9), GroupKey::Materials]);
+    let (_, rows, _) = view(&st.session, slot, &Names::ids_only("test"));
+    assert!(rows.iter().all(|r| r.group == GroupKey::Unknown));
+}
+
+#[test]
+fn labels_generic_and_fallback() {
+    assert_eq!(group_label(GroupKey::Kind(200)), "Type 200");
+    assert_eq!(group_label(GroupKey::Materials), "Materials");
+    assert_eq!(group_label(GroupKey::Unknown), "Unknown type");
+    let mut kinds = HashSet::new();
+    let mut labels = HashSet::new();
+    for (k, l) in KIND_LABELS {
+        assert!(l.is_ascii());
+        assert!(kinds.insert(*k));
+        assert!(labels.insert(*l));
+    }
+}
+
+#[test]
+fn group_items_in_row_order() {
+    let n = synth();
+    assert_eq!(group_items(&n, GroupKey::Materials), materials(&n));
+    assert_eq!(group_items(&n, GroupKey::Kind(4)), vec![110, 111]);
+    assert_eq!(
+        all_groups(&n),
+        vec![GroupKey::Kind(1), GroupKey::Kind(4), GroupKey::Kind(9), GroupKey::Materials]
+    );
+    assert!(all_groups(&Names::ids_only("test")).is_empty());
+}
+
+fn row(index: usize, id: u32, name: &str, group: GroupKey) -> ConvoyRow {
+    ConvoyRow {
+        index,
+        id,
+        name: fefw_data::Label {
+            text: name.into(),
+            key: None,
+            known: true,
+            inferred: false,
+        },
+        qty: 1,
+        forge: 0,
+        own_slot: Some(false),
+        inferred: false,
+        search_text: format!("{name} {id:08x}"),
+        group,
+    }
+}
+
+#[test]
+fn lines_collapse_and_counts() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(1, 300, "X0", GroupKey::Kind(9)),
+        row(2, 203, "S3", GroupKey::Materials),
+        row(3, 204, "S4", GroupKey::Materials),
+    ];
+    let collapsed: HashSet<GroupKey> = [GroupKey::Materials].into();
+    let l = lines(&all_groups(&n), &rows, &Query::default(), &collapsed);
+    let headers: Vec<_> = l
+        .iter()
+        .filter_map(|x| match x {
+            Line::Header { key, count, open, .. } => Some((*key, *count, *open)),
+            Line::Row(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        headers,
+        vec![
+            (GroupKey::Kind(1), 1, true),
+            (GroupKey::Kind(4), 0, true),
+            (GroupKey::Kind(9), 1, true),
+            (GroupKey::Materials, 2, false),
+        ]
+    );
+    assert_eq!(l.iter().filter(|x| matches!(x, Line::Row(_))).count(), 2);
+}
+
+#[test]
+fn lines_search_opens_groups() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(2, 203, "S3", GroupKey::Materials),
+        row(3, 204, "S4", GroupKey::Materials),
+    ];
+    let collapsed: HashSet<GroupKey> = [GroupKey::Materials].into();
+    let l = lines(&all_groups(&n), &rows, &Query::parse("s3"), &collapsed);
+    assert_eq!(l.len(), 2);
+    assert!(matches!(&l[0], Line::Header { key: GroupKey::Materials, count: 1, open: true, .. }));
+    assert!(matches!(&l[1], Line::Row(r) if r.id == 203));
+    let l = lines(&all_groups(&n), &rows, &Query::default(), &collapsed);
+    assert!(l.iter().any(|x| matches!(x, Line::Header { key: GroupKey::Materials, open: false, .. })));
+    assert!(!l.iter().any(|x| matches!(x, Line::Row(r) if r.group == GroupKey::Materials)));
+}
+
+#[test]
+fn lines_search_matches_hex_id() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(2, 203, "S3", GroupKey::Materials),
+    ];
+    let l = lines(&all_groups(&n), &rows, &Query::parse("0x000000cb"), &HashSet::new());
+    assert_eq!(l.len(), 2);
+    assert!(matches!(&l[1], Line::Row(r) if r.id == 203));
+}
+
+fn forged(id: u32) -> Slot {
+    Slot {
+        qty: 1,
+        item: Some(Item {
+            id,
+            extra: Some([1; 8]),
+            magic: false,
+        }),
+    }
+}
+
+#[test]
+fn set_group_qty_skips_per_copy_and_forged() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 20 + OFFSET, 300, 2); // kind 9 stacks (row 30; two neighbours not needed to set)
+    put(&mut c, 21 + OFFSET, 300, 3);
+    c.slots[40] = forged(300);
+    put(&mut c, 0, 100, 1);
+    put(&mut c, 1, 100, 1);
+    let (d, r) = set_group_qty(&c, &n, GroupKey::Kind(9), 7).unwrap();
+    assert_eq!(r, GroupSetReport { set: 2, skipped: 1 });
+    assert_eq!(d.slots[20 + OFFSET].qty, 7);
+    assert_eq!(d.slots[21 + OFFSET].qty, 7);
+    assert_eq!(d.slots[40].qty, 1);
+    let (d, r) = set_group_qty(&c, &n, GroupKey::Kind(1), 7).unwrap();
+    assert_eq!(r, GroupSetReport { set: 0, skipped: 2 });
+    assert_eq!(d, c);
+    assert!(set_group_qty(&c, &n, GroupKey::Kind(9), 0).is_err());
+    assert!(set_group_qty(&c, &n, GroupKey::Kind(9), 1000).is_err());
+    assert!(set_group_qty(&c, &Names::ids_only("test"), GroupKey::Kind(9), 5).is_err());
+}
+
+#[test]
+fn give_all_per_copy_tops_up() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 3, 100, 1);
+    let (d, r) = give_all(&c, &n, &GEAR, 3).unwrap();
+    let have = |d: &Convoy, id: u32| {
+        d.slots
+            .iter()
+            .filter(|s| s.qty > 0 && s.item.as_ref().is_some_and(|i| i.id == id))
+            .count()
+    };
+    assert_eq!((have(&d, 100), have(&d, 101), have(&d, 102)), (3, 3, 3));
+    assert_eq!((r.added_copies, r.copies_needed), (8, 8));
+    let (d2, r2) = give_all(&d, &n, &GEAR, 3).unwrap();
+    assert_eq!(d2, d);
+    assert_eq!((r2.added_copies, r2.copies_needed), (0, 0));
+    // never removes: asking for fewer changes nothing
+    let (d3, _) = give_all(&d, &n, &GEAR, 1).unwrap();
+    assert_eq!(d3, d);
+}
+
+#[test]
+fn give_all_no_room_counts_per_item() {
+    let n = synth();
+    let mut c = blank(300);
+    for k in 0..GEAR_POOL_END - 4 {
+        put(&mut c, k, 102, 1);
+    }
+    let (d, r) = give_all(&c, &n, &[100, 101], 3).unwrap();
+    let have = |id: u32| {
+        d.slots
+            .iter()
+            .filter(|s| s.qty > 0 && s.item.as_ref().is_some_and(|i| i.id == id))
+            .count()
+    };
+    assert_eq!((have(100), have(101)), (3, 0));
+    assert_eq!((r.no_room, r.copies_needed, r.pool_free), (1, 6, 4));
+    assert_eq!(r.refused(), 1);
+}
+
+#[test]
+fn give_all_unknown_home_is_counted_not_fatal() {
+    let n = synth();
+    let mut c = blank(300);
+    put(&mut c, 15 + OFFSET, 205, 1);
+    let ids: Vec<u32> = STACKS.iter().copied().filter(|i| *i != 205).collect();
+    let (d, r) = give_all(&c, &n, &ids, 4).unwrap();
+    assert_eq!((r.no_home, r.added_stacks, r.set), (9, 0, 0));
+    assert_eq!(d, c);
+}
+
+#[test]
+fn preview_equals_apply() {
+    let Some(n) = dump_names() else { return };
+    let Some((_t, mut st)) = state_with(n.clone()) else { return };
+    let slot = st.slot;
+    let ids = group_items(&n, GroupKey::Materials);
+    let c = engine::read(&st.session.slots()[slot].payload).unwrap().unwrap();
+    let (_, dry) = give_all(&c, &n, &ids, 5).unwrap();
+    let mut applied = None;
+    let before = st.session.undo_len();
+    apply_convoy(&mut st, slot, |c| {
+        let (d, r) = give_all(c, &n, &ids, 5)?;
+        applied = Some(r);
+        Ok(d)
+    })
+    .unwrap();
+    assert_eq!(applied, Some(dry));
+    if dry.set + dry.added_stacks + dry.added_copies == 0 {
+        assert_eq!(st.session.undo_len(), before);
     }
 }

@@ -4,10 +4,13 @@
 //! addressed in the payload by offset, and an item edit on one unit moves every later unit, so a
 //! remembered offset (or "the current slot") would hit the wrong target.
 use fefw_data::{Label, Names};
-use fefw_save::session::{HP_MAX, LEVEL_MAX, STAT_MAX};
+use fefw_save::blocks::Payload;
+use fefw_save::error::SaveError;
+use fefw_save::session::{Check, HP_MAX, LEVEL_MAX};
 use fefw_save::units::{self, Item, Unit, UnitEdit, exp_in_level, raw_exp};
 
 use super::state::AppState;
+use super::stats::{can_set, points};
 
 /// Order of the nine stat gains (index 0 is HP, as in `UnitEdit::Stat`); same order as the
 /// reference's unit page.
@@ -63,6 +66,12 @@ pub struct UnitDetail {
     pub exp_mismatch: bool,
     pub max_hp: u32,
     pub stats: [i16; 9],
+    /// Sum of the nine stat gains.
+    pub points: i32,
+    /// The nine stats as of the last load or save of this slot (for Reset to loaded).
+    pub baseline: Option<[i16; 9]>,
+    /// The point limit for this unit's level; `None` when the budget is off.
+    pub budget: Option<u32>,
     pub classes: Vec<(Label, u32, u8, u8)>,
     pub items: Vec<ItemRow>,
     pub skill_lists: Vec<Vec<(u32, Label)>>,
@@ -140,6 +149,9 @@ pub fn unit_detail(st: &AppState, slot: usize, person: u32) -> Option<UnitDetail
         exp_mismatch: exp_mismatch(&u),
         max_hp: u.max_hp,
         stats: u.stats,
+        points: points(&u.stats),
+        baseline: st.baseline_stats(slot, person),
+        budget: st.budget.limit(u.level),
         classes: u
             .classes
             .iter()
@@ -203,26 +215,84 @@ pub fn set_exp_in_level(
     })
 }
 
+/// Parses a typed stat value (range is checked by `set_stat`).
+pub fn parse_stat(text: &str) -> Result<i32, String> {
+    text.trim()
+        .parse::<i32>()
+        .map_err(|_| "Stats must be whole numbers".to_string())
+}
+
+/// Sets one stat gain, checked against the unit's level and the stat budget (see
+/// `stats::can_set`). The same value again changes nothing.
 pub fn set_stat(
     st: &mut AppState,
     slot: usize,
     person: u32,
     index: usize,
-    text: &str,
+    value: i32,
 ) -> Result<(), String> {
-    if index >= STAT_NAMES.len() {
-        return Err("No such stat".into());
-    }
-    let v = parse_in(text, 0, STAT_MAX as u32, STAT_NAMES[index])?;
+    let budget = st.budget;
     run(st, slot, person, "Changed stat", |u| {
+        can_set(&u.stats, index, value, u.level, budget.limit(u.level))?;
         if index == 0 {
-            let hp = i64::from(u.max_hp) + i64::from(v) - i64::from(u.stats[0]);
+            let hp = i64::from(u.max_hp) + i64::from(value) - i64::from(u.stats[0]);
             if !(1..=i64::from(HP_MAX)).contains(&hp) {
                 return Err(format!("Max HP must stay from 1 to {HP_MAX}"));
             }
         }
-        Ok(UnitEdit::Stat(index, v as i16))
+        Ok(UnitEdit::Stat(index, value as i16))
     })
+}
+
+/// Puts the nine stats back to the values of the last load or save of this slot, as one undo
+/// step; touches nothing else. Not checked against level or budget: it restores values that
+/// were in the file.
+pub fn reset_stats(st: &mut AppState, slot: usize, person: u32) -> Result<(), String> {
+    let all = units_of(st, slot);
+    let u = find_unit(&all, person)?.clone();
+    if u.withdrawn {
+        return Err(READ_ONLY.into());
+    }
+    let b = st
+        .baseline_stats(slot, person)
+        .ok_or("No loaded values for this unit")?;
+    if u.stats == b {
+        return Ok(());
+    }
+    let start = u.start;
+    let r = st.session.edit(slot, "Reset stats", |p| {
+        let mut cur = p.clone();
+        for (i, &v) in b.iter().enumerate() {
+            if cur_stats(&cur, start)?[i] != v {
+                let bytes = units::apply(&cur, start, UnitEdit::Stat(i, v))?;
+                cur = Payload::parse(bytes)?;
+            }
+        }
+        let hp = units::list(&cur)?
+            .iter()
+            .find(|x| x.start == start)
+            .map(|x| x.max_hp);
+        if !hp.is_some_and(|h| (1..=HP_MAX).contains(&h)) {
+            return Err(SaveError::Rejected(format!(
+                "Max HP must stay from 1 to {HP_MAX}"
+            )));
+        }
+        let check = Check::Text {
+            what: "stats",
+            read: Box::new(move |p| Some(format!("{:?}", cur_stats(p, start).ok()?))),
+            want: format!("{b:?}"),
+        };
+        Ok((cur.bytes, vec![check]))
+    });
+    st.apply(r, "Reset stats to loaded")
+}
+
+fn cur_stats(p: &Payload, start: usize) -> fefw_save::error::Result<[i16; 9]> {
+    units::list(p)?
+        .iter()
+        .find(|x| x.start == start)
+        .map(|x| x.stats)
+        .ok_or_else(|| SaveError::Rejected("no unit at that position".into()))
 }
 
 pub fn set_class(st: &mut AppState, slot: usize, person: u32, class: u32) -> Result<(), String> {

@@ -1,4 +1,5 @@
 use fefw_app::model::config::*;
+use fefw_app::model::stats::parse_per_level;
 use std::fs;
 use std::path::PathBuf;
 
@@ -14,6 +15,8 @@ fn config_round_trip() {
         theme: Theme::Light,
         accent: Some("#fff".into()),
         ini: Some("x/fefw.ini".into()),
+        stat_budget: true,
+        points_per_level: 12,
     };
     c.store(d.path()).unwrap();
     assert_eq!(Config::load(d.path()), c);
@@ -85,4 +88,28 @@ fn eden_dirs_found() {
     fs::write(d.join("Auto"), b"x").unwrap();
     fs::create_dir_all(t.path().join("a/b/04007EF01F8AE000/empty")).unwrap();
     assert_eq!(eden_save_dirs(&[t.path().to_path_buf()]), vec![d]);
+}
+
+#[test]
+fn old_settings_load_with_budget_defaults() {
+    let d = tempfile::tempdir().unwrap();
+    let put = |t: &str| fs::write(d.path().join("settings.json"), t).unwrap();
+    put(r#"{"theme":"Light"}"#);
+    let c = Config::load(d.path());
+    assert_eq!((c.theme, c.stat_budget, c.points_per_level), (Theme::Light, false, 5));
+    put(r#"{"points_per_level":0}"#);
+    assert_eq!(Config::load(d.path()).budget().per_level, 1);
+    put(r#"{"points_per_level":999}"#);
+    assert_eq!(Config::load(d.path()).budget().per_level, 50);
+    // a non-number falls back to 5 and keeps the rest of the file
+    put(r#"{"theme":"Light","points_per_level":"x"}"#);
+    let c = Config::load(d.path());
+    assert_eq!((c.theme, c.points_per_level), (Theme::Light, 5));
+    assert!(c.budget().per_level == 5 && !c.budget().on);
+    for ok in ["1", "50", " 7 "] {
+        assert!(parse_per_level(ok).is_ok(), "{ok}");
+    }
+    for bad in ["0", "51", "x", "", "-1"] {
+        assert!(parse_per_level(bad).is_err(), "{bad}");
+    }
 }
