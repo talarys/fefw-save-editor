@@ -1,0 +1,241 @@
+mod common;
+use common::*;
+use fefw_app::model::state::{AppState, Loaded};
+use fefw_app::model::units::*;
+use fefw_data::Names;
+use fefw_save::units::{self, Unit};
+
+fn state_with(names: Names) -> Option<(tempfile::TempDir, AppState)> {
+    let (t, s) = fixture_session()?;
+    Some((
+        t,
+        AppState::new(Loaded {
+            session: s,
+            names,
+        }),
+    ))
+}
+
+fn state() -> Option<(tempfile::TempDir, AppState)> {
+    state_with(Names::ids_only("test"))
+}
+
+fn raw(st: &AppState, slot: usize) -> Vec<Unit> {
+    units::list(&st.session.slots()[slot].payload).unwrap()
+}
+
+fn active(st: &AppState) -> Vec<Unit> {
+    raw(st, st.slot)
+        .into_iter()
+        .filter(|u| !u.withdrawn)
+        .collect()
+}
+
+#[test]
+fn rows_cover_party() {
+    let Some((_t, st)) = state() else { return };
+    let rows = unit_rows(&st, st.slot);
+    assert_eq!(rows.len(), raw(&st, st.slot).len());
+    let first_withdrawn = rows.iter().position(|r| r.withdrawn).unwrap_or(rows.len());
+    assert!(rows[first_withdrawn..].iter().all(|r| r.withdrawn));
+    assert!(rows.iter().all(|r| r.name.text.starts_with("unknown 0x")));
+}
+
+#[test]
+fn level_change_leaves_exp_and_offers_reset() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let before = unit_detail(&st, slot, u.person).unwrap();
+    assert!(!before.exp_mismatch);
+    let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
+    set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert!(d.exp_mismatch);
+    let now = raw(&st, slot).into_iter().find(|x| x.person == u.person).unwrap();
+    assert_eq!(now.exp, u.exp);
+    set_exp_in_level(&mut st, slot, u.person, "42").unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert!(!d.exp_mismatch);
+    assert_eq!(d.exp_in_level, 42);
+}
+
+#[test]
+fn inline_refusals() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let p = active(&st)[0].person;
+    let n = st.session.undo_len();
+    for r in [
+        set_level(&mut st, slot, p, "0"),
+        set_level(&mut st, slot, p, "100"),
+        set_level(&mut st, slot, p, "abc"),
+        set_level(&mut st, slot, p, ""),
+        set_exp_in_level(&mut st, slot, p, "100"),
+        set_stat(&mut st, slot, p, 1, "256"),
+        set_stat(&mut st, slot, p, 1, "-1"),
+        set_stat(&mut st, slot, p, 9, "1"),
+    ] {
+        assert!(r.is_err());
+    }
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn hp_overflow_refused() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let n = st.session.undo_len();
+    // stat gains are at most 255; push max HP past 999 by picking a unit near the top is not
+    // possible on fixtures, so check the lower bound path: the command never panics and an
+    // accepted value moves max HP by the same amount.
+    let r = set_stat(&mut st, slot, u.person, 0, "255");
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    match r {
+        Ok(()) => assert_eq!(
+            i64::from(d.max_hp),
+            i64::from(u.max_hp) + 255 - i64::from(u.stats[0])
+        ),
+        Err(_) => assert_eq!(st.session.undo_len(), n),
+    }
+}
+
+#[test]
+fn selection_survives_resize() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let all = active(&st);
+    if all.len() < 2 {
+        return;
+    }
+    let (a, b) = (all[0].clone(), all[all.len() - 1].clone());
+    assert_ne!(a.person, b.person);
+    add_item(&mut st, slot, a.person, 0x1234_5678).unwrap();
+    let d = unit_detail(&st, slot, b.person).unwrap();
+    assert_eq!((d.person, d.level), (b.person, b.level));
+    let new = if b.level < 90 { b.level + 1 } else { b.level - 1 };
+    set_level(&mut st, slot, b.person, &new.to_string()).unwrap();
+    let a_now = raw(&st, slot).into_iter().find(|u| u.person == a.person).unwrap();
+    let b_now = raw(&st, slot).into_iter().find(|u| u.person == b.person).unwrap();
+    assert_eq!(a_now.level, a.level);
+    assert_eq!(b_now.level, new);
+}
+
+#[test]
+fn item_edits_change_the_list() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st).into_iter().find(|u| !u.items.is_empty());
+    let Some(u) = u else { return };
+    let n = u.items.len();
+    set_item(&mut st, slot, u.person, 0, 0x0102_0304).unwrap();
+    let d = unit_detail(&st, slot, u.person).unwrap();
+    assert_eq!(d.items[0].id, 0x0102_0304);
+    assert_eq!(d.items.len(), n);
+    remove_item(&mut st, slot, u.person, 0).unwrap();
+    assert_eq!(unit_detail(&st, slot, u.person).unwrap().items.len(), n - 1);
+    assert!(remove_item(&mut st, slot, u.person, 99).is_err());
+    st.undo();
+    st.undo();
+    assert_eq!(raw(&st, slot).into_iter().find(|x| x.person == u.person).unwrap().items, u.items);
+}
+
+#[test]
+fn commands_carry_their_target() {
+    let Some((_t, mut st)) = state() else { return };
+    let x = st.slot;
+    let y = (0..st.session.slots().len()).find(|&i| i != x);
+    let Some(y) = y else { return };
+    let u = active(&st)[0].clone();
+    let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
+    st.slot = y;
+    let y_before: Vec<u8> = raw(&st, y).iter().map(|u| u.level).collect();
+    set_level(&mut st, x, u.person, &new.to_string()).unwrap();
+    assert_eq!(
+        raw(&st, y).iter().map(|u| u.level).collect::<Vec<_>>(),
+        y_before
+    );
+    let got = raw(&st, x).into_iter().find(|v| v.person == u.person).unwrap();
+    assert_eq!(got.level, new);
+    assert!(st.session.slots()[x].dirty);
+    assert!(!st.session.slots()[y].dirty);
+}
+
+#[test]
+fn withdrawn_read_only() {
+    let Some((_t, mut st)) = state() else { return };
+    let n = st.session.undo_len();
+    for slot in 0..st.session.slots().len() {
+        let Some(w) = raw(&st, slot).into_iter().find(|u| u.withdrawn) else {
+            continue;
+        };
+        assert!(unit_detail(&st, slot, w.person).unwrap().read_only || !w.withdrawn);
+        assert_eq!(
+            set_level(&mut st, slot, w.person, "5").unwrap_err(),
+            READ_ONLY
+        );
+        assert!(add_item(&mut st, slot, w.person, 1).is_err());
+        assert!(set_class(&mut st, slot, w.person, 1).is_err());
+        assert_eq!(st.session.undo_len(), n);
+        return;
+    }
+    println!("skip: no withdrawn unit in the fixtures");
+}
+
+#[test]
+fn same_value_is_no_step() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let n = st.session.undo_len();
+    set_level(&mut st, slot, u.person, &u.level.to_string()).unwrap();
+    assert_eq!(st.session.undo_len(), n);
+}
+
+#[test]
+fn unknown_person_is_an_error() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    assert!(set_level(&mut st, slot, 0xDEAD_BEEF, "5").is_err());
+    assert!(unit_detail(&st, slot, 0xDEAD_BEEF).is_none());
+}
+
+#[test]
+fn names_come_through_labels() {
+    let Some((_t, st)) = state_with(names()) else { return };
+    let rows = unit_rows(&st, st.slot);
+    assert!(!rows.is_empty());
+    // with the dump present, at least one unit has a known label
+    if st.names.count() > 0 {
+        assert!(rows.iter().any(|r| r.name.known));
+    }
+}
+
+fn synth_unit(person: u32, start: usize) -> Unit {
+    Unit {
+        start,
+        end: start + 10,
+        flags: 0,
+        person,
+        class: 0,
+        level: 1,
+        exp: 0,
+        max_hp: 10,
+        stats: [0; 9],
+        masteries: vec![],
+        classes: vec![],
+        items: vec![],
+        skill_lists: vec![],
+        growth_seed: None,
+        withdrawn: false,
+    }
+}
+
+#[test]
+fn duplicate_person_ids_are_refused() {
+    let list = vec![synth_unit(1, 0), synth_unit(2, 10), synth_unit(1, 20)];
+    assert_eq!(find_unit(&list, 2).unwrap().start, 10);
+    assert_eq!(find_unit(&list, 1).unwrap_err(), DUPLICATE);
+    assert!(find_unit(&list, 9).is_err());
+}

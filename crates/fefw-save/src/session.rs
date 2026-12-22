@@ -349,6 +349,22 @@ impl Session {
         Ok(todo)
     }
 
+    /// Re-reads one slot from disk, dropping its edits and its undo/redo steps. Other slots and
+    /// their history stay as they are. If the file fails to read, nothing changes.
+    pub fn reload_slot(&mut self, slot: usize) -> Result<()> {
+        let name = self
+            .slots
+            .get(slot)
+            .ok_or_else(|| rejected("no such slot"))?
+            .name
+            .clone();
+        let fresh = Slot::load(&self.dir, &name)?;
+        self.slots[slot] = fresh;
+        self.undo.retain(|st| st.slot != slot);
+        self.redo.retain(|st| st.slot != slot);
+        Ok(())
+    }
+
     /// Writes every slot with edits. A slot whose file changed on disk since we loaded it is
     /// refused (nothing is written) unless `overwrite_newer`. Each file is rebuilt, verified
     /// by reading it back, backed up, written to `<name>.tmp` and renamed over the slot.

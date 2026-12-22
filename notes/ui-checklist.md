@@ -1,0 +1,69 @@
+# UI checklist (manual)
+
+Run against a copy of a save folder, not the real one: `fefw-save-editor --dir <copy>`.
+A section is added per page as it lands.
+
+## Units
+1. Open Units. The list shows the party; withdrawn units (if any) come last and are marked.
+   Pick one: its form fills in. A withdrawn unit shows the read-only line and every field and button is disabled.
+2. Type in the search box: the list narrows as you type (name, key or hex id). Clear it: all units are back.
+3. Level field: type `30`, Enter. The list row and Undo/Save light up. A yellow line says the EXP no longer matches.
+   Type 0-99 in EXP and press Enter (or Set): the line goes away.
+4. Bad input (`abc`, `0`, `100` for level; `100` for EXP; `256` for a stat): a red message under the field, nothing changes, Undo does not light up.
+5. Set the same level again: nothing is recorded (Undo stays as it was).
+6. Click away from a field with half-typed text, then back: it shows the stored value, not the old text.
+7. Items tab: Change opens a picker filtered to the item's type; tick "any type" to widen it; search narrows it; click an entry to apply.
+   Remove drops the item; Add item appends. Other units are untouched and the same unit stays selected.
+8. Classes tab: Change class; the note says weapons and class skills stay. The class list is read-only.
+9. Skills tab: click a skill chip to remove it; Add skill opens the picker.
+10. Undo twice restores both edits and the form follows. Redo reapplies.
+11. Ctrl+S: status bar names the backup (`<slot>.bak`); reopen the app: the change is there.
+12. Ids-only mode (start with `--ini` pointing at a missing file): names show as `unknown 0x...`, pickers are empty, the banner offers "Pick folder...", editing numbers still works.
+13. Switch slot in the slot picker: the unit list reloads for that slot; a half-typed value is dropped.
+
+## Convoy
+1. Open Convoy. Rows show slot number, name, quantity, forge level and a "per copy" / "stack" marker with an "inferred" badge. The free-slot count is on the top bar.
+2. Search narrows the rows. Scroll the whole list: smooth.
+3. Select a row, type a quantity, Enter (or Set): it changes; 0 removes the row; 1000 or text gives a red message. Remove clears the slot.
+4. Add item: pick an item, set a quantity, click it. A weapon-type item adds that many copies in free slots (quantity 1 each). A stacking item adds to its stack or into its own slot.
+   If the app cannot tell which slot a stacking item belongs in (few stacks around it), it says so and changes nothing.
+5. Add more copies than free slots: refused with a message, nothing changes.
+6. All materials...: enter a quantity; the status bar says how many were set, added, skipped. Every material row now shows that quantity.
+7. Undo restores each step; Ctrl+S then reopen: the convoy keeps the changes.
+8. Ids-only mode: Add item and All materials are greyed out; the note explains it; changing a quantity of an existing row still works.
+9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
+10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.
+
+Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
+
+## Player
+1. Open Player. Header shows lord (or `route <code>`), part and chapter. Gold, Renown EXP, Karma shards and Playthrough show the stored numbers.
+2. Gold: type `123456`, Enter (or Set): Undo/Save light up. Click away from a half-typed value: the stored value comes back.
+3. Bad input (`-1`, `abc`, `4294967296`, empty): red message under the field, nothing changes, Undo does not light up. Same value again: no undo step.
+4. Difficulty and Mode: the current one is highlighted; click another: it changes at once, Undo restores. Playthrough: type a number, Enter.
+5. A stored value outside the listed ones appears as an extra `unknown (n)` button and stays selected.
+6. The note under the settings says they are written into every copy inside the slot.
+7. Undo, Redo follow the page. Ctrl+S then reopen: gold and difficulty are as saved (playthrough re-read: reopen shows the number you set).
+8. Switch slot: all fields reload for that slot; half-typed text is dropped.
+
+## Supports
+1. Open Supports. The list shows pairs as `A - B`, a level letter (`-`, C, B, A, S), points and "next at N" (or "max"). Search narrows by either name, key or hex pair id.
+2. Select a pair: the right panel shows the points field, five level buttons (current one highlighted) and the conversations as chips (`C seen`, `B not seen`...). An "inferred" badge on chips means the flag names are not read from the game data.
+3. Type points (`400`), Enter or Set: level letter and "next at" update; Undo/Save light up. `3201`, `abc`, empty: red message, nothing changes.
+4. Click a level button (e.g. A): points jump to that level's start (0 / 400 / 1400 / 2400 / 3200). Same level again: no undo step.
+5. Undo restores points; other pairs never change.
+6. Ctrl+S then reopen: the points are as saved.
+7. Ids-only mode: the page says "Support points could not be located in this save." and lists nothing editable (recorded conversations only appear with name tables).
+8. Switch slot: selection clears and the list reloads. Conversation chips are view only (flags are edited on the Flags page).
+9. A pair hash that no known pair explains would show as `unknown 0x...` at the end of the list (not expected in normal saves).
+
+## Flags
+1. Open Flags. Columns: name (inferred badge where the name is inferred), original id, hash `0x........`, value. The top bar shows "N of M flags". Unnamed flags read `unknown 0x...` and come last.
+2. Scroll the whole list fast (about 60,000 rows in a full save): no stutter.
+3. Search (Ctrl+F focuses it): narrows as you type; matches name, original id and hex hash (with or without `0x`). Clear it: everything is back.
+4. Click a row: its value appears in the Value box. Type a number (decimal or `0x` hex), Enter or Set: the row shows `changed`, Undo/Save light up. A value of 255 or more works.
+5. Bad input (`x`, `2147483648`, `-5`, empty): red message, nothing changes, Undo does not light up. Same value again: no step.
+6. "Changed this session" (toggle, highlighted when on): lists only flags that differ from the file as loaded/last saved. Undo the edit: the list is empty again. After Ctrl+S the edited flag stops being "changed".
+7. Edit then switch slot: the selection clears; the other slot's flags show.
+8. Ids-only mode: every flag is `unknown 0x...`; search by hex still works.
+9. Ctrl+S then reopen: the flag value persists.

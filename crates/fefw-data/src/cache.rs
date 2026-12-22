@@ -15,7 +15,7 @@ pub const FORMAT: u32 = 1;
 
 /// Bump on any resolve/mods/flags/supports change: the key covers the input files, not the build
 /// logic, so a logic change without a bump would keep serving stale tables.
-pub const LOGIC: u32 = 1;
+pub const LOGIC: u32 = 2;
 
 /// Upper bound for the decompressed cache, so a corrupt file cannot eat all memory.
 const MAX_CACHE: u64 = 256 * 1024 * 1024;

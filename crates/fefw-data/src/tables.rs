@@ -52,6 +52,11 @@ pub struct ItemInfo {
     pub own_slot: bool,
     /// Always true: the rule comes from observed convoys, not from game data.
     pub own_slot_inferred: bool,
+    /// Position of the item among the item rows (the base tables first, then mod rows); a
+    /// stacking item's convoy slot is `row + constant`; the constant differs between game
+    /// versions, so the app learns it from the stacks already in the convoy (inferred).
+    #[serde(default)]
+    pub row: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -80,9 +85,10 @@ pub struct NameTables {
     pub report: BuildReport,
 }
 
-/// `kind <= 7`, `uses >= 2`, or a shield (type 13, usage 26) takes a convoy slot of its own.
+/// `kind <= 7`, `uses >= 2`, or type 13 with usage 26-29 (shields and the like; 27 and 29 were
+/// seen in several convoy slots of game-written saves) takes a convoy slot of its own.
 pub fn own_slot(kind: u8, uses: u8, usage: u8) -> bool {
-    uses >= 2 || kind <= 7 || (kind == 13 && usage == 26)
+    uses >= 2 || kind <= 7 || (kind == 13 && (26..=29).contains(&usage))
 }
 
 /// Forge level from a trailing fullwidth plus and fullwidth digit 1-9, and the key without it.
@@ -175,7 +181,7 @@ pub fn resolve(raw: RawData) -> NameTables {
         }
         insert(&mut t.units, &mut t.report, e);
     }
-    for row in rows(Kind::Item) {
+    for (row_index, row) in rows(Kind::Item).iter().enumerate() {
         let (base_key, forge) = split_forge(&row.key);
         let mut name = message(&raw, Kind::Item, row).map(str::to_string);
         if name.is_none()
@@ -211,6 +217,7 @@ pub fn resolve(raw: RawData) -> NameTables {
                 forge,
                 own_slot: own_slot(kind, uses, usage),
                 own_slot_inferred: true,
+                row: u32::try_from(row_index).unwrap_or(u32::MAX),
             });
         }
     }

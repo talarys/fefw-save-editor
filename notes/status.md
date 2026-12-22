@@ -23,10 +23,21 @@
    Reliance characters (one order per pair in a save); every known hash of every oracle fixture matches, so
    `PointOrder::Derived`, not inferred. Open: no fixture save holds any `支援会話_` flag by the harvested names.
    Flag-name coverage of real saves is about 41% (hash proven; the rest are names found in no table).
+6. Plan 3 (gpui app, `fefw-app`): plan 3 written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-3-app.md`, 10 tasks, branch `plan-3-app`). Found while checking the pins:
+   gpui 0.3.0 needs Rust 1.100.1 (gpui-macros uses `str::trim_prefix`); 1.100.1 installed side by side, the plan pins it
+   in `rust-toolchain.toml`. The app starts via `gpui_platform::application()` (no `Application::new` in 0.3.0).
+   Plan approved (current-HP editing deferred). Branch `plan-3-app`: tasks 1-4 done 2026-12-22 (config/discovery, app
+   state/save flow, search, app shell + Settings; 141 workspace tests; edits measured at ~4 ms, so they stay on the UI thread). Tasks 5-6 (Units, Convoy) done 2026-12-22 (166 workspace tests); Tasks 7-9 (Player, Supports, Flags) done 2026-12-22 (181 workspace tests); task 10 (end-to-end test `tests/e2e.rs`, CLAUDE.md, notes) done 2026-12-22 (182 workspace tests). All three plans are built. Manual UI list: `notes/ui-checklist.md`. Ledger: `.superpowers/sdd/2026-12-22-plan-3-app/progress.md`.
 
 ## Pending
+- Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
 - Reference clone now at the session scratchpad; the oracle's default path in tools/oracle/run.ps1 is stale (pass -Reference; the reference sources sit at the repo root, not in src).
+
+## Review follow-ups (plan 3, 2026-12-22)
+- Opus review findings fixed (per-slot reload, convoy home-slot checks, duplicate person ids, ids-only health, settings rollback, inferred wording, e2e supports assert). See the plan 3 ledger.
+- Deferred, measure in the user's hand test: Flags page rebuilds all rows on every model update; tasklist runs synchronously on Save; Supports page recomputes `find_table` per render.
 
 ## Review follow-ups (plan 1)
 - Deferred: position-keyed edit addressing (units/flags addressed by payload position); fuzz tests for `Tree::read` and the edit paths.
