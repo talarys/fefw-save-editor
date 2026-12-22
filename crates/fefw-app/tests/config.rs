@@ -13,6 +13,7 @@ fn config_round_trip() {
         last_dir: Some(PathBuf::from("x")),
         theme: Theme::Light,
         accent: Some("#fff".into()),
+        ini: Some("x/fefw.ini".into()),
     };
     c.store(d.path()).unwrap();
     assert_eq!(Config::load(d.path()), c);

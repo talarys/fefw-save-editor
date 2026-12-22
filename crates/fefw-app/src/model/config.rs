@@ -19,6 +19,8 @@ pub struct Config {
     pub last_dir: Option<PathBuf>,
     pub theme: Theme,
     pub accent: Option<String>,
+    /// A `fefw.ini` the user picked (recomp folder), used when no `--ini` is given.
+    pub ini: Option<PathBuf>,
 }
 
 impl Config {

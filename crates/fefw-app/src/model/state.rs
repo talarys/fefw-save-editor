@@ -172,6 +172,14 @@ impl AppState {
         Ok(())
     }
 
+    /// Replaces the names (after a rebuild) and recomputes the ids-only banner.
+    pub fn set_names(&mut self, names: Names) {
+        self.names = names;
+        if !matches!(self.banner, Some(Banner::ChangedOnDisk(_))) {
+            self.banner = base_banner(&self.session, &self.names);
+        }
+    }
+
     /// Shows the outcome of an edit: the status line on success, the message on failure.
     pub fn apply(&mut self, r: SaveResult<()>, what: &str) -> Result<(), String> {
         match r {

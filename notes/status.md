@@ -27,8 +27,8 @@
    (`docs/superpowers/plans/2026-12-22-plan-3-app.md`, 10 tasks, branch `plan-3-app`). Found while checking the pins:
    gpui 0.3.0 needs Rust 1.100.1 (gpui-macros uses `str::trim_prefix`); 1.100.1 installed side by side, the plan pins it
    in `rust-toolchain.toml`. The app starts via `gpui_platform::application()` (no `Application::new` in 0.3.0).
-   Plan approved (current-HP editing deferred). Branch `plan-3-app`: tasks 1-3 done 2026-12-22 (config/discovery, app
-   state/save flow, search; 140 workspace tests). Next: task 4 (app shell). Ledger: `.superpowers/sdd/2026-12-22-plan-3-app/progress.md`.
+   Plan approved (current-HP editing deferred). Branch `plan-3-app`: tasks 1-4 done 2026-12-22 (config/discovery, app
+   state/save flow, search, app shell + Settings; 141 workspace tests; edits measured at ~4 ms, so they stay on the UI thread). Next: task 5 (Units page). Ledger: `.superpowers/sdd/2026-12-22-plan-3-app/progress.md`.
 
 ## Pending
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").

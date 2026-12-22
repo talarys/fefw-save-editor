@@ -225,3 +225,43 @@ fn status_names_has_thousands_separator() {
     };
     assert_eq!(status_names(&n), "names: 12,431 \u{2713}");
 }
+
+#[test]
+fn set_names_updates_banner() {
+    let Some((_t, mut st)) = state() else { return };
+    assert!(matches!(st.banner, Some(Banner::IdsOnly(_))));
+    st.set_names(Names::ids_only("other"));
+    assert_eq!(st.banner, Some(Banner::IdsOnly("other".into())));
+}
+
+/// Times one edit through the session on the largest fixture slot (run in release).
+#[test]
+#[ignore]
+fn edit_latency() {
+    use fefw_save::{convoy, units};
+    use std::time::Instant;
+    let Some((_t, mut st)) = state() else { return };
+    let big = (0..st.session.slots().len())
+        .max_by_key(|&i| st.session.slots()[i].payload.bytes.len())
+        .unwrap();
+    let all = units::list(&st.session.slots()[big].payload).unwrap();
+    let u = all.iter().find(|u| !u.items.is_empty()).unwrap_or(&all[0]);
+    let mut items = u.items.clone();
+    items.reverse();
+    let t = Instant::now();
+    st.session
+        .edit_unit(big, u.start, units::UnitEdit::Items(items))
+        .unwrap();
+    let unit_ms = t.elapsed().as_secs_f64() * 1000.0;
+    if let Some(mut c) = convoy::read(&st.session.slots()[big].payload).unwrap() {
+        if let Some(s) = c.slots.iter_mut().find(|s| s.item.is_some()) {
+            s.qty = s.qty.saturating_sub(1).max(1);
+        }
+        let t = Instant::now();
+        st.session.edit_convoy(big, &c).unwrap();
+        println!("edit_convoy: {:.2} ms", t.elapsed().as_secs_f64() * 1000.0);
+        assert!(t.elapsed().as_millis() < 100);
+    }
+    println!("edit_unit(items): {unit_ms:.2} ms");
+    assert!(unit_ms < 100.0);
+}

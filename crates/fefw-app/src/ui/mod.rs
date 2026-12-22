@@ -1,24 +1,40 @@
-//! gpui views. Task 1: one empty window, to prove the toolchain and pins.
-use crate::model::config::Args;
-use gpui::{App, AppContext, Context, IntoElement, ParentElement, Render, Styled, Window, div};
-use gpui_component::Root;
+//! gpui views: thin; the logic lives in `crate::model`.
+pub mod actions;
+pub mod settings;
+pub mod shell;
+pub mod widgets;
 
-struct Empty;
+use gpui::{AppContext, WindowOptions};
+use gpui_component::theme::ThemeMode;
+use gpui_component::{Root, Theme};
 
-impl Render for Empty {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child("")
-    }
-}
+use crate::model::config::{self, Args, Config};
 
-pub fn run(_args: Args) {
-    gpui_platform::application().run(|cx: &mut App| {
+pub fn run(args: Args) {
+    gpui_platform::application().run(move |cx| {
         gpui_component::init(cx);
-        cx.open_window(gpui::WindowOptions::default(), |window, cx| {
-            window.set_window_title("Fortune's Weave Save Editor");
-            let view = cx.new(|_| Empty);
-            cx.new(|cx| Root::new(view, window, cx))
+        let cfg = config::app_dir()
+            .map(|d| Config::load(&d))
+            .unwrap_or_default();
+        let mode = match cfg.theme {
+            config::Theme::Dark => ThemeMode::Dark,
+            config::Theme::Light => ThemeMode::Light,
+        };
+        Theme::change(mode, None, cx);
+        widgets::apply_accent(cfg.accent.as_deref(), cx);
+        actions::bind(cx);
+        cx.on_window_closed(|cx, _| {
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
         })
         .detach();
+        cx.open_window(WindowOptions::default(), move |window, cx| {
+            window.set_window_title("Fortune's Weave Save Editor");
+            let shell = cx.new(|cx| shell::Shell::new(args, cfg, window, cx));
+            cx.new(|cx| Root::new(shell, window, cx))
+        })
+        .detach();
+        cx.activate(true);
     });
 }
