@@ -216,7 +216,8 @@ fn edit_class_exp_and_classes() {
 fn edit_items_grows_record() {
     let Some(p) = auto() else { return };
     let before = units::list(&p).unwrap();
-    let last = before.iter().rev().find(|x| !x.withdrawn).unwrap();
+    let ui = before.iter().rposition(|x| !x.withdrawn).unwrap();
+    let last = &before[ui];
     let donor = before[0].items[0].clone();
     let mut items = last.items.clone();
     items.push(Item {
@@ -230,16 +231,20 @@ fn edit_items_grows_record() {
     assert_eq!(q.blocks.len(), p.blocks.len());
     let after = units::list(&q).unwrap();
     assert_eq!(after.len(), before.len());
-    let n = before.len();
-    assert_eq!(after[n - 1].items.len(), last.items.len() + 1);
-    assert_eq!(after[n - 1].items.last().unwrap().id, donor.id);
-    for (a, b) in after[..n - 1].iter().zip(&before[..n - 1]) {
+    // look the edited unit up by its start, not by position in the list
+    let edited = after.iter().find(|x| x.start == last.start).unwrap();
+    assert_eq!(edited.items.len(), last.items.len() + 1);
+    assert_eq!(edited.items.last().unwrap().id, donor.id);
+    for (a, b) in after[..ui].iter().zip(&before[..ui]) {
         assert_eq!(a, b);
+    }
+    for (a, b) in after[ui + 1..].iter().zip(&before[ui + 1..]) {
+        assert!(same_but_place(a, b));
     }
     // only that unit's own fields moved
     let mut expect = last.clone();
     expect.items = items;
-    assert!(same_but_place(&after[n - 1], &expect));
+    assert!(same_but_place(edited, &expect));
 }
 
 #[test]
