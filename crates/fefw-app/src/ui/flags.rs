@@ -10,7 +10,7 @@ use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
-use super::widgets::{inferred_badge, inline_error};
+use super::widgets::{inferred_badge, inline_error, wheel_number};
 use crate::model::flags::{FlagRow, filter, flag_rows, set_flag};
 use crate::model::search::Query;
 
@@ -27,6 +27,7 @@ pub struct FlagsView {
     selected: Option<(usize, u32)>,
     slot: Option<usize>,
     away: bool,
+    scroll: gpui_kit::UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -59,6 +60,7 @@ impl FlagsView {
             selected: None,
             slot: None,
             away: true,
+            scroll: gpui_kit::UniformListScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -205,8 +207,10 @@ impl Render for FlagsView {
                     .collect()
             }
         })
+        .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
+        let list = super::widgets::list_scrollbar(&self.scroll, list);
 
         let bar = div()
             .flex()
@@ -233,7 +237,13 @@ impl Render for FlagsView {
             )
             .child(div().flex_1())
             .child(div().text_sm().child("Value"))
-            .child(div().w(px(120.0)).child(Input::new(&self.value)))
+            .child({
+                let view = cx.entity().downgrade();
+                wheel_number(&self.value, 0..=i64::from(i32::MAX), true, move |window, cx| {
+                    let _ = view.update(cx, |v, cx| v.commit(false, window, cx));
+                })
+                .w(px(120.0))
+            })
             .child(
                 Button::new("fl-set")
                     .label("Set")

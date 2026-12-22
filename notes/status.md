@@ -42,6 +42,15 @@
    (`cargo build -p fefw-app --features driver`, `GPUI_KIT_DRIVER=stdin`, scratch APPDATA, fixtures/run); screenshots in
    `fixtures/shots/` (git-ignored). User likes the result. Next: Convoy (looks bad now), Player, Supports, Flags rebuilt
    on the same widgets (one worker per page, copying Units/Settings), then the user's hand pass.
+   Round 2 (2026-12-22, user feedback): title-bar clicks fixed (root cause: the kit marks the whole bar as the
+   Windows drag area, so presses on its buttons were caption presses; controls now in `occlude`d boxes, checked by
+   `tools/titlebar-hittest.ps1`); level edit rebases the stored EXP in one undo step (save-writing change, model
+   tests); Level+EXP on one row; mouse wheel on every number box (`widgets::wheel_number`, commit 450 ms after the
+   last tick = one undo step); kit scrollbars everywhere (`scroll_area`, `list_scrollbar`, theme mode Always);
+   Convoy rebuilt on the widgets (Collapsible group cards, inline quantity editor, kit Dialog with footer).
+   Not run in the app (user asked for no UI testing): wheel stepping, Convoy page, scrollbars. One driver run hinted
+   that after a wheel commit on a stat box the window did not redraw; unconfirmed, check by hand.
+   Next: user's hand pass; Player, Supports, Flags layouts still old.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).
@@ -55,5 +64,5 @@
 ## Review follow-ups (plan 1)
 - Deferred: position-keyed edit addressing (units/flags addressed by payload position); fuzz tests for `Tree::read` and the edit paths.
 - `fix_embedded_hashes` still scans the whole payload for the save magic (only the byte-for-byte read-back check guards it); restricting it to tree-known embedded saves needs the tree in `SlotFile::to_bytes`.
-- Level edit leaves the raw EXP total untouched, as the reference does (`set_level` writes only the level byte), so "EXP in level" shifts when the level changes. Left as is on purpose; the UI should show/offer EXP re-set after a level change.
+- Level edit now moves the raw EXP total with it (EXP in level kept), unlike the reference; one undo step (2026-12-22, user's call).
 - `Session::edit_support` now takes the pair hash and the known-pairs set besides the offset.

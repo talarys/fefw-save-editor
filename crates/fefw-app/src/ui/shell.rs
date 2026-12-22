@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use fefw_data::{Names, Sources};
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::input::{InputEvent, InputState};
 use gpui_kit::component::sidebar::{
@@ -601,7 +602,7 @@ impl Shell {
 
     /// Commits the typed points per level; on a refusal the message shows, and leaving the
     /// field restores the stored number.
-    fn commit_per_level(&mut self, blur: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn commit_per_level(&mut self, blur: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.per_level.read(cx).value().to_string();
         let (on, stored) = {
             let c = &self.model.read(cx).config;
@@ -694,10 +695,10 @@ impl Shell {
         window.open_dialog(cx, move |dialog, window, cx| {
             let muted = cx.theme().muted_foreground;
             let mut list = v_flex()
-                .id("slot-list")
                 .gap_0p5()
                 .max_h(rems(30.0))
-                .overflow_y_scroll();
+                .overflow_y_scrollbar()
+                .id("slot-list");
             if let Some(st) = model.read(cx).state.as_ref() {
                 let mut group = String::new();
                 for e in slot_entries(&st.session) {
@@ -952,6 +953,7 @@ impl Render for Shell {
                     Page::Flags => this.flags.update(cx, |v, cx| v.focus_search(window, cx)),
                     Page::Supports => this.supports.update(cx, |v, cx| v.focus_search(window, cx)),
                     Page::Units => this.units.update(cx, |v, cx| v.focus_search(window, cx)),
+                    Page::Convoy => this.convoy.update(cx, |v, cx| v.focus_search(window, cx)),
                     _ => {}
                 }
             }))

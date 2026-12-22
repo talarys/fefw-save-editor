@@ -1,13 +1,13 @@
 //! The Settings page (reference for form pages): sections of labelled rows on the shared
 //! label column, built from `super::widgets`.
 use gpui_kit::component::button::{Button, ButtonGroup};
-use gpui_kit::component::input::Input;
 use gpui_kit::component::switch::Switch;
 use gpui_kit::component::{Disableable, IconName, Selectable, Sizable, h_flex};
 use gpui_kit::{Context, IntoElement, ParentElement, Styled, div};
 
 use super::shell::Shell;
 use super::widgets::{
+    wheel_number,
     VALUE_WIDTH, Width, content, form_row, help_text, page, page_header, scroll_area,
     section,
 };
@@ -105,7 +105,13 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child(
                     form_row(
                         "Points per level",
-                        div().w(VALUE_WIDTH).child(Input::new(&shell.per_level)),
+                        {
+                            let view = cx.entity().downgrade();
+                            wheel_number(&shell.per_level, 1..=50, true, move |window, cx| {
+                                let _ = view.update(cx, |v, cx| v.commit_per_level(false, window, cx));
+                            })
+                            .w(VALUE_WIDTH)
+                        },
                     )
                     .help("1 to 50. Press Enter to apply.")
                     .error(per_level_error),

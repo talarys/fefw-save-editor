@@ -9,7 +9,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::ActiveTheme;
 
 use super::shell::{AppModel, Page};
-use super::widgets::{inferred_badge, inline_error};
+use super::widgets::{inferred_badge, inline_error, wheel_number};
 use crate::model::search::Query;
 use crate::model::state::AppState;
 use crate::model::supports::{
@@ -26,6 +26,7 @@ pub struct SupportsView {
     selected: Option<u32>,
     slot: Option<usize>,
     away: bool,
+    scroll: gpui_kit::UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -55,6 +56,7 @@ impl SupportsView {
             selected: None,
             slot: None,
             away: true,
+            scroll: gpui_kit::UniformListScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -233,8 +235,10 @@ impl Render for SupportsView {
                     .collect()
             }
         })
+        .track_scroll(&self.scroll)
         .flex_1()
         .min_h_0();
+        let list = super::widgets::list_scrollbar(&self.scroll, list);
 
         let sel_row = selected.and_then(|p| view.rows.iter().chain(&view.unnamed).find(|r| r.pair == p));
         let mut side = div()
@@ -256,7 +260,14 @@ impl Render for SupportsView {
                             .items_center()
                             .gap_2()
                             .child("Points")
-                            .child(div().w(px(90.0)).child(Input::new(&self.points)))
+                            .child({
+                                let view = cx.entity().downgrade();
+                                let max = i64::from(fefw_save::supports::LEVEL_POINTS[4]);
+                                wheel_number(&self.points, 0..=max, true, move |window, cx| {
+                                    let _ = view.update(cx, |v, cx| v.commit(false, window, cx));
+                                })
+                                .w(px(90.0))
+                            })
                             .child(
                                 Button::new("sp-set")
                                     .label("Set")

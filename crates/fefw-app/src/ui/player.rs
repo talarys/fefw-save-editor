@@ -5,10 +5,10 @@ use gpui_kit::{
 };
 use gpui_kit::component::{ActiveTheme, Disableable};
 use gpui_kit::component::button::{Button, ButtonVariants};
-use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
-use super::widgets::inline_error;
+use super::widgets::{inline_error, wheel_number};
 use crate::model::player::{
     DIFFICULTIES, MODES, PlayerView, SETTINGS_NOTE, SettingsField, WalletField, options,
     parse_playthrough, player_view, set_settings_field, set_wallet_field,
@@ -237,7 +237,14 @@ impl PlayerPage {
                 .items_center()
                 .gap_3()
                 .child(div().w(px(120.0)).child(label))
-                .child(div().w(px(160.0)).child(Input::new(&n.input).disabled(!enabled)))
+                .child({
+                    let view = cx.entity().downgrade();
+                    let range = if i == 3 { 0..=255 } else { 0..=i64::from(u32::MAX) };
+                    wheel_number(&n.input, range, enabled, move |window, cx| {
+                        let _ = view.update(cx, |v, cx| v.commit(i, window, cx));
+                    })
+                    .w(px(160.0))
+                })
                 .child(
                     Button::new(("pl-set", i))
                         .label("Set")

@@ -20,13 +20,14 @@ use gpui_kit::{
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{
-    FormRow, VALUE_WIDTH, LIST_WIDTH, Width, content, empty_state, form_row, help_text,
+    FormRow, VALUE_WIDTH, LIST_WIDTH, wheel_number, Width, content, empty_state, form_row, help_text,
     inferred_badge, inline_error, inline_warning, page, page_header, scroll_area,
     section, selectable_row, tag, warning_tag,
 };
 use crate::model::search::{Picker, Query, shown};
 use crate::model::stats::{clamp_stat, points_line, slider_range};
 use crate::model::state::AppState;
+use fefw_save::session::LEVEL_MAX;
 use crate::model::units::{
     self as m, DUPLICATE, READ_ONLY, STAT_NAMES, UnitDetail, UnitRow, unit_detail, unit_rows,
 };
@@ -367,14 +368,37 @@ impl UnitsView {
         self.select(rows[next].person, window, cx);
     }
 
-    /// One labelled number field (Level, EXP) on the form-row columns.
-    fn number_row(&self, idx: usize, label: &str, extra: Option<AnyElement>) -> FormRow {
-        let f = &self.fields[idx];
+    /// A number box of the shown unit: typed values commit on Enter or leaving the box, the
+    /// mouse wheel steps it within `range` (see `widgets::wheel_number`).
+    fn number_box(
+        &self,
+        idx: usize,
+        range: std::ops::RangeInclusive<i64>,
+        enabled: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui_kit::Div {
+        let view = cx.entity().downgrade();
+        wheel_number(&self.fields[idx].input, range, enabled, move |window, cx| {
+            let _ = view.update(cx, |v, cx| v.commit(idx, false, window, cx));
+        })
+        .flex_none()
+        .w(VALUE_WIDTH)
+    }
+
+    /// Level and EXP in level on one row; changing the level keeps the EXP in level.
+    fn level_row(&self, d: &UnitDetail, cx: &mut Context<Self>) -> FormRow {
+        let on = !d.read_only;
         let control = h_flex()
             .gap_3()
-            .child(div().w(VALUE_WIDTH).child(Input::new(&f.input)))
-            .children(extra);
-        form_row(label.to_string(), control).error(f.error.clone())
+            .child(self.number_box(LEVEL, 1..=i64::from(LEVEL_MAX), on, cx))
+            .child(div().pl_3().text_sm().child("EXP in level"))
+            .child(self.number_box(EXP, 0..=99, on, cx));
+        let errors = [LEVEL, EXP].map(|i| self.fields[i].error.clone());
+        let [a, b] = errors;
+        form_row("Level", control)
+            .help("EXP 0 to 99; 100 EXP is one level. Changing the level keeps the EXP in level.")
+            .error(a)
+            .error(b)
     }
 
     /// One stat: name, a slider bounded by its column, and the number box on a fixed lane.
@@ -425,7 +449,10 @@ impl UnitsView {
                     .gap_3()
                     .child(div().flex_none().w(STAT_LABEL_WIDTH).text_sm().child(STAT_NAMES[i]))
                     .child(slider)
-                    .child(div().flex_none().w(VALUE_WIDTH).child(Input::new(&f.input))),
+                    .child({
+                        let (lo, hi) = slider_range(d.level, stored);
+                        self.number_box(STAT0 + i, i64::from(lo)..=i64::from(hi), !d.read_only, cx)
+                    }),
             )
             .when(!notes.is_empty(), |c| {
                 c.child(
@@ -775,14 +802,6 @@ impl UnitsView {
         if let Some(n) = &self.notice {
             body = body.child(inline_error(cx, n.clone()).text_sm());
         }
-        let exp_set = d.exp_mismatch.then(|| {
-            Button::new("exp-set")
-                .small()
-                .label("Set")
-                .disabled(d.read_only)
-                .on_click(cx.listener(|this, _, window, cx| this.commit(EXP, true, window, cx)))
-                .into_any_element()
-        });
         let facts = format!(
             "Max HP {} \u{b7} growth seed {}",
             d.max_hp,
@@ -793,15 +812,7 @@ impl UnitsView {
         );
         let level = section(cx, "Level")
             .aside(help_text(cx, facts).text_sm())
-            .child(self.number_row(LEVEL, "Level", None))
-            .child(
-                self.number_row(EXP, "EXP in level", exp_set)
-                    .help("0 to 99; 100 EXP is one level.")
-                    .warning(d.exp_mismatch.then_some(
-                        "Level changed: EXP no longer matches. Type the EXP for this level (0-99) and press Enter or Set.",
-                    )),
-            )
-;
+            .child(self.level_row(d, cx));
         let tab_ix = match self.tab {
             Tab::Items => 0,
             Tab::Classes => 1,

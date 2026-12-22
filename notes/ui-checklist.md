@@ -8,7 +8,16 @@ A section is added per page as it lands.
    window, double-click to maximize; minimize/maximize/close sit at the right.
 2. Title bar: app name, the slot button (slot name, a dot when it has unsaved changes; click: grouped slot list with
    the current slot highlighted, Escape closes without switching), then `N unsaved`, Undo/Redo icons (tooltips name
-   the shortcut) and Save (greyed when nothing changed).
+   the shortcut) and Save (greyed when nothing changed). Click each of them: they act (they used to do nothing:
+   Windows treated a press on them as a window drag). Ctrl+Z / Ctrl+Y / Ctrl+S still work. Dragging the empty part
+   of the bar still moves the window. `tools/titlebar-hittest.ps1` checks the controls are click areas.
+9. Mouse wheel over any number box (stats, level, EXP, gold, renown, karma, playthrough, support points, flag
+   value, convoy quantity, Settings points per level, the quantity in the item picker and the convoy group dialogs):
+   wheel up adds 1, down takes 1, stopping at the field's limits; the page does not scroll. The value is written
+   about half a second after the wheel stops, through the same checks as typing (budget/level refusals show the red
+   message), and a whole burst is one undo step.
+10. Scroll bars are visible on every scrolling area: page content, unit list, convoy, flags and supports lists, the
+   item picker and the slot list.
 3. Sidebar: icons and names, the current page has a filled highlight. Settings sits under its own "Editor" group.
 4. Banner (ids-only, unreadable slots, changed on disk): a yellow band with a warning icon under the title bar.
 5. Status bar: last status on the left; unsaved count (yellow, with a dot) and names count on the right.
@@ -22,8 +31,8 @@ A section is added per page as it lands.
 1. Open Units. The list shows the party; withdrawn units (if any) come last and are marked.
    Pick one: its form fills in. A withdrawn unit shows the read-only line and every field and button is disabled.
 2. Type in the search box: the list narrows as you type (name, key or hex id). Clear it: all units are back.
-3. Level field: type `30`, Enter. The list row and Undo/Save light up. A yellow line says the EXP no longer matches.
-   Type 0-99 in EXP and press Enter (or Set): the line goes away.
+3. Level and EXP in level sit on one row. Level field: type `30`, Enter. The list row and Undo/Save light up; EXP in
+   level keeps its number (the stored EXP total moves with the level). One Undo brings back both level and EXP.
 4. Bad input (`abc`, `0`, `100` for level; `100` for EXP): a red message under the field, nothing changes, Undo does not light up. (Stat input: see the next block.)
 5. Set the same level again: nothing is recorded (Undo stays as it was).
 6. Click away from a field with half-typed text, then back: it shows the stored value, not the old text.
@@ -41,10 +50,11 @@ A section is added per page as it lands.
    `withdrawn` tag, filled highlight on the selected row, `N units` / `N of M units` at the bottom. Up/Down while the
    search box has focus moves the selection.
 2. The detail has a header (name; class, level and id under it; `read-only` tag on withdrawn units) and sections:
-   Level (Level, EXP in level, with Max HP and growth seed on the section's right), Stats, then Items/Classes/Skills tabs.
+   Level (Level and EXP in level on one row, with Max HP and growth seed on the section's right), Stats, then
+   Items/Classes/Skills tabs.
 3. Nothing stretches across a wide window: content stops at a fixed width; stat sliders stay inside their column and
    the number boxes line up in two columns (HP's box lines up with the right column).
-4. Errors show under their field with an icon; the EXP mismatch warning has a `Set` button next to the EXP box.
+4. Errors show under their field with an icon (Level and EXP errors under the shared row).
 5. Items: one row per item (name, forge tag, hex id, `Change...`, `Remove`) and `Add item...` under the list.
    Skills: chips with an x (tooltip "Remove ..."), `Add skill...` at the end of each list. Classes: current class with
    `Change class...`, the read-only class list under it. Pickers: search box, `Any type`, rows with name and hex id.
@@ -59,26 +69,32 @@ A section is added per page as it lands.
 7. The line `Points N` above the grid is the sum of the 9 stats (red and with the budget when the budget is on, see Settings).
 
 ## Convoy
-1. Open Convoy. Rows show slot number, name, quantity, forge level and a "per copy" / "stack" marker with an "inferred" badge. The free-slot count is on the top bar.
-2. Search narrows the rows. Scroll the whole list: smooth.
-3. Select a row, type a quantity, Enter (or Set): it changes; 0 removes the row; 1000 or text gives a red message. Remove clears the slot.
+1. Open Convoy. Header: `Convoy`, `N items · F free slots` under it, search box and `Add item...` on the right. Below,
+   one card per item type (chevron, name, count tag, `Set quantity...` and `Set quantity of all...`); the cards stop
+   at a fixed width. Rows sit on fixed columns: slot number, name, forge tag, `per copy` / `stack` with an `inferred`
+   badge, quantity.
+2. Search (Ctrl+F focuses it, x clears it) narrows the rows; no match shows "No items match". Scroll: smooth, scroll bar visible.
+3. Click a row: it is highlighted and its quantity becomes a box with `Set` and a remove (bin) button. Type a
+   quantity, Enter (or Set): it changes; 0 removes the row; 1000 or text gives a red message. The wheel steps it.
+   The bin clears the slot. Clicking inside the selected row keeps half-typed text.
 4. Add item: pick an item, set a quantity, click it. A weapon-type item adds that many copies in free slots (quantity 1 each). A stacking item adds to its stack or into its own slot.
    If the app cannot tell which slot a stacking item belongs in (few stacks around it), it says so and changes nothing.
 5. Add more copies than free slots: refused with a message, nothing changes.
 6. (Replaced by the group buttons, see the next block.)
 7. Undo restores each step; Ctrl+S then reopen: the convoy keeps the changes.
-8. Ids-only mode: Add item and the group buttons are greyed out; the note explains it; changing a quantity of an existing row still works.
-9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
+8. Ids-only mode: Add item and the group buttons are greyed out; a warning line (icon + text) explains it; changing a quantity of an existing row still works.
+9. Damaged list (only if a slot has the same stack twice): yellow warning with an icon, all controls off. Game-written saves are not flagged.
+   A save with no convoy shows a "No convoy" empty state.
 10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.
 
 Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 
 ### Convoy: groups (plan 4)
-1. Groups start collapsed; each header shows the type and its item count. Click a header: it opens/closes. Switch page and back: it stays as left.
+1. Groups start collapsed; each header shows the type and its item count. Click the chevron/name: it opens/closes (an empty type says "No items of this type."). Switch page and back: it stays as left.
 2. Search opens the groups that have a match and shows only those rows; clearing the search brings back your open/closed state. Every type is listed even with 0 items.
 3. `Set qty...` on a weapon group: the dialog preview says everything is skipped; Apply changes nothing. On a stacking group: sets the stacks already present, status bar reports set/skipped, one undo step.
 4. `Set quantity of all...` shows "Set quantity of each to N" and a preview (sets, adds, free slots); changing the number updates the preview at once. Apply: status `N items set to N (...)`. Per-copy items are topped up to N copies, never beyond, never removed.
-5. On a nearly full convoy the preview shows a yellow warning with the refused counts; Apply reports them. Cancel changes nothing. A bad quantity (`0`, `1000`, `x`) shows a red message and disables Apply.
+5. On a nearly full convoy the preview shows a yellow warning with the refused counts; Apply reports them. Cancel or Escape changes nothing and focus goes back. A bad quantity (`1000`, `x`) shows a red message and disables Apply. Enter in the quantity box applies.
 6. Materials, `Set quantity of all...` does what the old All materials did. Undo restores in one step.
 7. Ids-only mode: the group buttons are greyed.
 
