@@ -1,5 +1,6 @@
 //! The resolved name tables, keyed by `id_hash(key)`.
 use crate::raw::{Kind, RawData, RawRow};
+pub use crate::supports::SupportNames;
 use fefw_save::hash::id_hash;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -67,10 +68,6 @@ pub struct BuildReport {
     pub mod_files: usize,
 }
 
-/// Placeholder until the support-pair task moves it to `supports.rs`.
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-pub struct SupportNames {}
-
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct NameTables {
     pub units: HashMap<u32, Entry>,
@@ -107,7 +104,11 @@ fn message<'a>(raw: &'a RawData, kind: Kind, row: &RawRow) -> Option<&'a str> {
     (!text.is_empty()).then_some(text.as_str())
 }
 
-fn insert(map: &mut HashMap<u32, Entry>, report: &mut BuildReport, entry: Entry) -> Option<u32> {
+pub(crate) fn insert(
+    map: &mut HashMap<u32, Entry>,
+    report: &mut BuildReport,
+    entry: Entry,
+) -> Option<u32> {
     let id = id_hash(&entry.key);
     match map.get(&id) {
         Some(old) if old.key != entry.key => {
@@ -213,5 +214,6 @@ pub fn resolve(raw: RawData) -> NameTables {
             });
         }
     }
+    t.flags = crate::flags::build(&raw, &t.units, &t.supports, &mut t.report);
     t
 }

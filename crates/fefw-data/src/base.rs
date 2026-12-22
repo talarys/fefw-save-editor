@@ -1,4 +1,5 @@
 //! Reads the base romfs tables and English messages into a `RawData`.
+use crate::flags;
 use crate::msbt;
 use crate::raw::{Kind, RawData, RawRow, Value};
 use crate::table::Table;
@@ -65,6 +66,19 @@ pub fn read_base(romfs: &Path) -> RawData {
         read_table_file(&mut raw, kind, &gd.join(format!("{stem}.bin")), false);
         for patch in ["_P0", "_P1"] {
             read_table_file(&mut raw, kind, &gd.join(format!("{stem}{patch}.bin")), true);
+        }
+    }
+    if let Ok(rd) = std::fs::read_dir(&gd) {
+        let mut files: Vec<_> = rd
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "bin"))
+            .collect();
+        files.sort();
+        for path in files {
+            if let Ok(bytes) = std::fs::read(&path) {
+                flags::harvest(&bytes, &mut raw.strings);
+            }
         }
     }
     match msbt::english_dir(&romfs.join("Msg")) {
