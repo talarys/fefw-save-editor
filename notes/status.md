@@ -3,7 +3,7 @@
 2026-12-22
 
 ## Decided
-- Rust + gpui (gpui 0.3.0, gpui-component 1.0.0), user's choice over iced.
+- Rust + gpui, user's choice over iced. Since 2026-12-22 through the single `gpui-kit` 1.1.0 dependency (gpui 0.3.0 + gpui-component 1.1.0).
 - Version 1 = core pages: Units, Convoy, Player, Supports, Flags.
 - Name tables built from the user's dump plus mods, not copied from the reference.
 
@@ -36,6 +36,24 @@
    Our calls to confirm: Give all tops per-copy items up to N copies (never adds beyond, never removes); Reset to loaded
    is not checked against level/budget; groups start collapsed.
    Branch progress 2026-12-22: all 8 tasks built (stat rules, budget settings, Reset to loaded, convoy groups, group commands, Units sliders, grouped Convoy page, Settings switch + unsaved marker); 220 workspace tests. Awaiting the user's hand pass with the plan-4 sections of `notes/ui-checklist.md` (Units: stats, Convoy: groups, Settings: stat budget, Unsaved marker). Ledger: `.superpowers/sdd/2026-12-22-plan-4-ui-round-2/progress.md`.
+8. UI remake on gpui-kit (branch `ui-gpui-kit`, not pushed), light process (UI only, no save changes):
+   deps swap, shared widgets (`src/ui/widgets.rs`, usage notes at its top), shell + Settings, Units page as the
+   reference page: done 2026-12-22 (220 workspace tests, clippy clean). Checked with the gpui-kit driver
+   (`cargo build -p fefw-app --features driver`, `GPUI_KIT_DRIVER=stdin`, scratch APPDATA, fixtures/run); screenshots in
+   `fixtures/shots/` (git-ignored). User likes the result. Next: Convoy (looks bad now), Player, Supports, Flags rebuilt
+   on the same widgets (one worker per page, copying Units/Settings), then the user's hand pass.
+   Round 2 (2026-12-22, user feedback): title-bar clicks fixed (root cause: the kit marks the whole bar as the
+   Windows drag area, so presses on its buttons were caption presses; controls now in `occlude`d boxes, checked by
+   `tools/titlebar-hittest.ps1`); level edit rebases the stored EXP in one undo step (save-writing change, model
+   tests); Level+EXP on one row; mouse wheel on every number box (`widgets::wheel_number`, commit 450 ms after the
+   last tick = one undo step); kit scrollbars everywhere (`scroll_area`, `list_scrollbar`, theme mode Always);
+   Convoy rebuilt on the widgets (Collapsible group cards, inline quantity editor, kit Dialog with footer).
+   Not run in the app (user asked for no UI testing): wheel stepping, Convoy page, scrollbars. One driver run hinted
+   that after a wheel commit on a stat box the window did not redraw; unconfirmed, check by hand.
+   Player, Supports, Flags rebuilt on the same widgets (2026-12-22, one commit each; cargo test and clippy clean, smoke run
+   per page stayed up 6 s with empty stderr; one Player launch right after smoke-copy exited once, two reruns fine).
+   Not run in the app (user asked for no UI testing): all three pages' layouts, segmented controls, wheel stepping and
+   scroll bars on them. Flags keeps `uniform_list` (kit DataTable not used). Next: user's hand pass.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).
@@ -49,5 +67,14 @@
 ## Review follow-ups (plan 1)
 - Deferred: position-keyed edit addressing (units/flags addressed by payload position); fuzz tests for `Tree::read` and the edit paths.
 - `fix_embedded_hashes` still scans the whole payload for the save magic (only the byte-for-byte read-back check guards it); restricting it to tree-known embedded saves needs the tree in `SlotFile::to_bytes`.
-- Level edit leaves the raw EXP total untouched, as the reference does (`set_level` writes only the level byte), so "EXP in level" shifts when the level changes. Left as is on purpose; the UI should show/offer EXP re-set after a level change.
+- Level edit now moves the raw EXP total with it (EXP in level kept), unlike the reference; one undo step (2026-12-22, user's call).
 - `Session::edit_support` now takes the pair hash and the known-pairs set besides the offset.
+
+## Wheel-commit review fixes (ui-gpui-kit)
+- Pending wheel commits live in a registry (`widgets::Pending`, `flush_wheel`, `wheel_pending`). Undo, Redo, Save, page switch and slot switch flush (commit now) first, then run; shell does it deferred (`Shell::after_flush`) because commits may update the shell.
+- `wheel_step` saturates and leaves values already outside the field's range untouched.
+- Never run in the app (user tests by hand): Ctrl+Z / Save / page switch / slot switch within 450 ms of a wheel tick.
+
+## Wheel only when focused (ui-gpui-kit)
+- `widgets::wheel_number` now steps only while its box has keyboard focus (`InputState::focus_handle(cx).is_focused(window)`), decided by the pure `wheel_action`. Unfocused box: wheel passes through, page scrolls. Focused box: steps and stops propagation (no page scroll). Commit/flush behaviour unchanged.
+- Never run in the app (user tests by hand): focus detection on the real input, page scroll over an unfocused box.

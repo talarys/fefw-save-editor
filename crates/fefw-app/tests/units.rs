@@ -42,23 +42,74 @@ fn rows_cover_party() {
     assert!(rows.iter().all(|r| r.name.text.starts_with("unknown 0x")));
 }
 
+/// Everything but level and EXP, to prove a level edit leaves the rest alone.
+fn rest(u: &Unit) -> String {
+    format!(
+        "{:?}",
+        (u.person, u.class, u.max_hp, u.stats, &u.classes, &u.items, &u.skill_lists, u.growth_seed, u.withdrawn)
+    )
+}
+
+fn others(st: &AppState, slot: usize, person: u32) -> Vec<String> {
+    raw(st, slot).iter().filter(|x| x.person != person).map(rest).collect()
+}
+
+fn unit(st: &AppState, slot: usize, person: u32) -> Unit {
+    raw(st, slot).into_iter().find(|x| x.person == person).unwrap()
+}
+
 #[test]
-fn level_change_leaves_exp_and_offers_reset() {
+fn level_change_rebases_exp_in_one_step() {
+    let Some((t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let keep = units::exp_in_level(&u);
+    let new = if u.level < 90 { u.level + 3 } else { u.level - 3 };
+    let before_others = others(&st, slot, u.person);
+    let n = st.session.undo_len();
+    set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
+    assert_eq!(st.session.undo_len(), n + 1, "level and EXP are one undo step");
+    let now = unit(&st, slot, u.person);
+    assert_eq!(now.level, new);
+    assert_eq!(now.exp, units::raw_exp(new, keep));
+    assert_eq!(units::exp_in_level(&now), keep);
+    assert!(!unit_detail(&st, slot, u.person).unwrap().exp_mismatch);
+    assert_eq!(rest(&now), rest(&u));
+    // Other units are untouched.
+    assert_eq!(others(&st, slot, u.person), before_others);
+    // Re-read after writing: the file on disk holds the same level and EXP.
+    assert!(matches!(st.save(false), SaveOutcome::Saved(_)));
+    let disk = fefw_save::session::Session::open(t.path()).unwrap();
+    let back = units::list(&disk.slots()[slot].payload).unwrap().into_iter().find(|x| x.person == u.person).unwrap();
+    assert_eq!((back.level, back.exp), (new, units::raw_exp(new, keep)));
+    assert_eq!(rest(&back), rest(&u));
+}
+
+#[test]
+fn level_change_undo_restores_level_and_exp() {
     let Some((_t, mut st)) = state() else { return };
     let slot = st.slot;
     let u = active(&st)[0].clone();
-    let before = unit_detail(&st, slot, u.person).unwrap();
-    assert!(!before.exp_mismatch);
     let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
     set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
-    let d = unit_detail(&st, slot, u.person).unwrap();
-    assert!(d.exp_mismatch);
-    let now = raw(&st, slot).into_iter().find(|x| x.person == u.person).unwrap();
-    assert_eq!(now.exp, u.exp);
+    st.session.undo();
+    let back = unit(&st, slot, u.person);
+    assert_eq!((back.level, back.exp), (u.level, u.exp));
+    st.session.redo();
+    assert_eq!(unit(&st, slot, u.person).level, new);
+}
+
+#[test]
+fn exp_edit_after_level_change_stays_in_level() {
+    let Some((_t, mut st)) = state() else { return };
+    let slot = st.slot;
+    let u = active(&st)[0].clone();
+    let new = if u.level < 90 { u.level + 1 } else { u.level - 1 };
+    set_level(&mut st, slot, u.person, &new.to_string()).unwrap();
     set_exp_in_level(&mut st, slot, u.person, "42").unwrap();
     let d = unit_detail(&st, slot, u.person).unwrap();
-    assert!(!d.exp_mismatch);
-    assert_eq!(d.exp_in_level, 42);
+    assert_eq!((d.level, d.exp_in_level), (new, 42));
+    assert_eq!(unit(&st, slot, u.person).exp, units::raw_exp(new, 42));
 }
 
 #[test]

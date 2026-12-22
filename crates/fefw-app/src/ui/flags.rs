@@ -1,16 +1,20 @@
 //! The Flags page: a searchable, scrolling table of every flag with an inline value editor.
 use std::rc::Rc;
 
-use gpui::{
-    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px, uniform_list,
+use gpui_kit::{
+    AppContext, Context, Entity, IntoElement, ParentElement, Render, StatefulInteractiveElement,
+    Styled, Subscription, Window, div, rems, uniform_list,
 };
-use gpui_component::ActiveTheme;
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{ActiveTheme, Disableable, Icon, IconName, Selectable, Sizable, h_flex, v_flex};
+use gpui_kit::component::button::Button;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
-use super::widgets::{inferred_badge, inline_error};
+use super::widgets::{
+    VALUE_WIDTH, empty_state, help_text, inferred_badge, inline_error, page, page_header,
+    selectable_row, warning_tag, wheel_number,
+};
 use crate::model::flags::{FlagRow, filter, flag_rows, set_flag};
 use crate::model::search::Query;
 
@@ -27,6 +31,7 @@ pub struct FlagsView {
     selected: Option<(usize, u32)>,
     slot: Option<usize>,
     away: bool,
+    scroll: gpui_kit::UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -59,6 +64,7 @@ impl FlagsView {
             selected: None,
             slot: None,
             away: true,
+            scroll: gpui_kit::UniformListScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -140,12 +146,21 @@ impl FlagsView {
     }
 }
 
+const ID_COL: gpui_kit::Rems = rems(14.0);
+const HASH_COL: gpui_kit::Rems = rems(7.0);
+const VALUE_COL: gpui_kit::Rems = rems(6.0);
+const STATE_COL: gpui_kit::Rems = rems(5.5);
+/// The table keeps a readable width on wide windows instead of stretching.
+const TABLE_MAX: gpui_kit::Rems = rems(72.0);
+
 impl Render for FlagsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let muted = cx.theme().muted_foreground;
         let border = cx.theme().border;
         if self.model.read(cx).state.is_none() {
-            return div().p_4().child("No save is open").into_any_element();
+            return page(cx)
+                .child(empty_state(cx, IconName::FolderOpen, "No save open", "Open a save folder to edit flags."))
+                .into_any_element();
         }
         let selected = self.selected;
         let rows = self.rows.clone();
@@ -159,105 +174,152 @@ impl Render for FlagsView {
                         let r = &rows[shown[i]];
                         let (map, hash) = (r.map, r.hash);
                         let this = this.clone();
-                        let mut line = div()
-                            .id(("frow", i))
-                            .h(px(26.0))
-                            .flex()
-                            .items_center()
+                        let muted = cx.theme().muted_foreground;
+                        selectable_row(cx, ("frow", i), selected == Some((map, hash)))
+                            .h(rems(2.0))
                             .gap_3()
-                            .px_2()
-                            .on_click(move |_, window, cx| {
-                                this.update(cx, |v, cx| v.select(map, hash, window, cx))
-                            })
                             .child(
-                                div()
-                                    .w(px(380.0))
-                                    .overflow_hidden()
-                                    .child(r.label.text.clone()),
+                                h_flex()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .gap_2()
+                                    .child(div().min_w_0().truncate().child(r.label.text.clone()))
+                                    .children(r.label.inferred.then(inferred_badge)),
                             )
-                            .child(div().w(px(20.0)).child(if r.label.inferred {
-                                inferred_badge().into_any_element()
-                            } else {
-                                div().into_any_element()
-                            }))
                             .child(
                                 div()
-                                    .w(px(260.0))
-                                    .overflow_hidden()
-                                    .text_color(cx.theme().muted_foreground)
+                                    .flex_none()
+                                    .w(ID_COL)
+                                    .truncate()
+                                    .text_xs()
+                                    .text_color(muted)
                                     .child(r.label.key.clone().unwrap_or_default()),
                             )
                             .child(
                                 div()
-                                    .w(px(100.0))
-                                    .text_color(cx.theme().muted_foreground)
+                                    .flex_none()
+                                    .w(HASH_COL)
+                                    .text_xs()
+                                    .text_color(muted)
                                     .child(format!("0x{hash:08X}")),
                             )
-                            .child(div().w(px(90.0)).child(r.value.to_string()));
-                        if r.changed() {
-                            line = line.child(div().text_color(cx.theme().warning).child("changed"));
-                        }
-                        if selected == Some((map, hash)) {
-                            line = line.bg(cx.theme().accent);
-                        }
-                        line
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(VALUE_COL)
+                                    .text_right()
+                                    .child(r.value.to_string()),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(STATE_COL)
+                                    .children(r.changed().then(|| warning_tag("changed"))),
+                            )
+                            .on_click(move |_, window, cx| {
+                                this.update(cx, |v, cx| v.select(map, hash, window, cx))
+                            })
                     })
                     .collect()
             }
         })
+        .track_scroll(&self.scroll)
         .flex_1()
-        .min_h_0();
+        .min_h_0()
+        .py_1();
+        let list = super::widgets::list_scrollbar(&self.scroll, list);
 
-        let bar = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .p_2()
-            .border_b_1()
-            .border_color(border)
-            .child(div().w(px(300.0)).child(Input::new(&self.search)))
-            .child({
-                let b = Button::new("fl-changed")
+        let toolbar = h_flex()
+            .gap_3()
+            .child(
+                div().w(rems(20.0)).child(
+                    Input::new(&self.search)
+                        .prefix(Icon::new(IconName::Search).size_4().text_color(muted))
+                        .cleanable(true),
+                ),
+            )
+            .child(
+                Button::new("fl-changed")
+                    .small()
+                    .outline()
                     .label("Changed this session")
+                    .selected(self.changed_only)
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.changed_only = !this.changed_only;
                         this.refilter(cx);
-                    }));
-                if self.changed_only { b.primary() } else { b }
-            })
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(muted)
-                    .child(format!("{} of {} flags", shown.len(), rows.len())),
+                    })),
             )
-            .child(div().flex_1())
-            .child(div().text_sm().child("Value"))
-            .child(div().w(px(120.0)).child(Input::new(&self.value)))
+            .child(help_text(cx, format!("{} of {} flags", shown.len(), rows.len())));
+
+        let sel_name = selected
+            .and_then(|(m, h)| rows.iter().find(|r| r.map == m && r.hash == h))
+            .map(|r| r.label.text.clone());
+        let has_sel = sel_name.is_some();
+        let editor = v_flex()
+            .gap_1()
             .child(
-                Button::new("fl-set")
-                    .label("Set")
-                    .on_click(cx.listener(|this, _, window, cx| this.commit(true, window, cx))),
-            );
-        let mut col = div().size_full().flex().flex_col().child(bar);
-        if let Some(e) = &self.error {
-            col = col.child(div().px_3().child(inline_error(cx, e.clone())));
-        }
-        col = col.child(
-            div()
-                .flex()
-                .gap_3()
-                .px_2()
-                .h(px(24.0))
-                .items_center()
-                .text_xs()
-                .text_color(muted)
-                .child(div().w(px(380.0)).child("Name"))
-                .child(div().w(px(20.0)))
-                .child(div().w(px(260.0)).child("Original id"))
-                .child(div().w(px(100.0)).child("Hash"))
-                .child(div().w(px(90.0)).child("Value")),
-        );
-        col.child(list).into_any_element()
+                h_flex()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .text_sm()
+                            .when(!has_sel, |d| d.text_color(muted))
+                            .child(sel_name.clone().unwrap_or_else(|| "Select a flag to edit its value".into())),
+                    )
+                    .child({
+                        let view = cx.entity().downgrade();
+                        wheel_number(&self.value, 0..=i64::from(i32::MAX), has_sel, move |window, cx| {
+                            let _ = view.update(cx, |v, cx| v.commit(false, window, cx));
+                        })
+                        .w(VALUE_WIDTH * 1.5)
+                    })
+                    .child(
+                        Button::new("fl-set")
+                            .small()
+                            .label("Set")
+                            .disabled(!has_sel)
+                            .on_click(cx.listener(|this, _, window, cx| this.commit(true, window, cx))),
+                    ),
+            )
+            .children(self.error.clone().map(|e| inline_error(cx, e)));
+
+        let head = |t: &'static str| div().text_xs().text_color(muted).child(t);
+        let columns = h_flex()
+            .flex_none()
+            .gap_3()
+            .px_2()
+            .pb_1()
+            .border_b_1()
+            .border_color(border)
+            .child(head("Name").flex_1())
+            .child(head("Original id").flex_none().w(ID_COL))
+            .child(head("Hash").flex_none().w(HASH_COL))
+            .child(head("Value").flex_none().w(VALUE_COL).text_right())
+            .child(div().flex_none().w(STATE_COL));
+
+        let table = v_flex()
+            .flex_1()
+            .min_h_0()
+            .w_full()
+            .max_w(TABLE_MAX)
+            .px_6()
+            .py_4()
+            .gap_3()
+            .child(toolbar)
+            .child(editor)
+            .child(columns)
+            .child(list);
+        page(cx)
+            .child(page_header(
+                cx,
+                "Flags",
+                Some("Every story flag in the slot. Edit the value of the selected flag.".into()),
+                div(),
+            ))
+            .child(table)
+            .into_any_element()
     }
 }

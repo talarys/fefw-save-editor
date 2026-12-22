@@ -195,11 +195,39 @@ fn run(
     st.apply(r, what)
 }
 
+/// Sets the level and moves the stored EXP total with it, as one undo step: the EXP into the
+/// level is kept and the running total becomes `(level - 1) * 100 + EXP in level`. Both bytes
+/// are read back before the step is kept. The same level again changes nothing.
 pub fn set_level(st: &mut AppState, slot: usize, person: u32, text: &str) -> Result<(), String> {
-    let v = parse_in(text, 1, u32::from(LEVEL_MAX), "Level")?;
-    run(st, slot, person, "Changed level", |_| {
-        Ok(UnitEdit::Level(v as u8))
-    })
+    let level = parse_in(text, 1, u32::from(LEVEL_MAX), "Level")? as u8;
+    let all = units_of(st, slot);
+    let u = find_unit(&all, person)?.clone();
+    if u.withdrawn {
+        return Err(READ_ONLY.into());
+    }
+    if u.level == level {
+        return Ok(());
+    }
+    let start = u.start;
+    let exp = raw_exp(level, exp_in_level(&u));
+    let r = st.session.edit(slot, "Changed level", |p| {
+        let bytes = units::apply(p, start, UnitEdit::Level(level))?;
+        let mid = Payload::parse(bytes)?;
+        let bytes = units::apply(&mid, start, UnitEdit::Exp(exp))?;
+        let field = |what: &'static str, want: i64, f: fn(&Unit) -> i64| Check::Value {
+            what,
+            read: Box::new(move |p| {
+                units::list(p).ok()?.iter().find(|x| x.start == start).map(f)
+            }),
+            want,
+        };
+        let checks = vec![
+            field("level", i64::from(level), |x| i64::from(x.level)),
+            field("EXP", i64::from(exp), |x| i64::from(x.exp)),
+        ];
+        Ok((bytes, checks))
+    });
+    st.apply(r, "Changed level")
 }
 
 /// EXP into the level, 0-99; stored as the raw running total for the unit's current level.

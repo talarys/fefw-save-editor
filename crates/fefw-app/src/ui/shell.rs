@@ -3,14 +3,22 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use fefw_data::{Names, Sources};
-use gpui::{
-    App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::input::{InputEvent, InputState};
+use gpui_kit::component::sidebar::{
+    Sidebar, SidebarCollapsible, SidebarGroup, SidebarMenu, SidebarMenuItem,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{InputEvent, InputState};
-use gpui_component::theme::ThemeMode;
-use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
+use gpui_kit::component::theme::ThemeMode;
+use gpui_kit::component::{
+    ActiveTheme, Disableable, Icon, IconName, Sizable, StyledExt, Theme, TitleBar, WindowExt,
+    h_flex, v_flex,
+};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{
+    App, AppContext, Context, Entity, FocusHandle, InteractiveElement, IntoElement, ParentElement,
+    PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, rems,
+};
 
 use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
@@ -19,7 +27,9 @@ use super::flags::FlagsView;
 use super::player::PlayerPage;
 use super::supports::SupportsView;
 use super::units::UnitsView;
-use super::widgets::apply_accent;
+use super::widgets::{
+    apply_accent, empty_state, flush_wheel, help_text, selectable_row, wheel_pending,
+};
 use crate::model::config::{
     self, Args, Config, DEFAULT_INI, app_dir, eden_roots, eden_save_dirs, find_save_dir,
     recomp_candidates,
@@ -60,6 +70,18 @@ impl Page {
         }
     }
 
+    /// The sidebar icon (one Lucide family, bundled by gpui-kit).
+    pub fn icon(self) -> IconName {
+        match self {
+            Page::Units => IconName::User,
+            Page::Convoy => IconName::Inbox,
+            Page::Player => IconName::Map,
+            Page::Supports => IconName::Heart,
+            Page::Flags => IconName::BookOpen,
+            Page::Settings => IconName::Settings,
+        }
+    }
+
     fn next(self) -> Page {
         let i = Page::ALL.iter().position(|p| *p == self).unwrap_or(0);
         Page::ALL[(i + 1) % Page::ALL.len()]
@@ -86,6 +108,8 @@ type DialogAction = Rc<dyn Fn(&mut Window, &mut App)>;
 pub struct Choice {
     pub label: &'static str,
     pub primary: bool,
+    /// Destructive result (drops edits): danger styling.
+    pub danger: bool,
     pub action: DialogAction,
 }
 
@@ -98,8 +122,15 @@ impl Choice {
         Choice {
             label,
             primary,
+            danger: false,
             action: Rc::new(action),
         }
+    }
+
+    /// Marks the choice as destructive.
+    pub fn danger(mut self) -> Choice {
+        self.danger = true;
+        self
     }
 
     pub fn cancel() -> Choice {
@@ -108,13 +139,14 @@ impl Choice {
 }
 
 /// Opens a dialog with a message and buttons; every button closes the dialog first.
+/// Escape closes it like Cancel; the kit's Root returns focus to where it was.
 pub fn ask(window: &mut Window, cx: &mut App, title: &str, text: String, choices: Vec<Choice>) {
     let title = title.to_string();
-    window.open_dialog(cx, move |dialog, _, _| {
+    window.open_dialog(cx, move |dialog, window, _| {
         let row = choices
             .iter()
             .cloned()
-            .fold(div().flex().gap_2().justify_end(), |row, c| {
+            .fold(h_flex().gap_2().justify_end(), |row, c| {
                 let action = c.action.clone();
                 let b = Button::new(c.label)
                     .label(c.label)
@@ -122,11 +154,18 @@ pub fn ask(window: &mut Window, cx: &mut App, title: &str, text: String, choices
                         window.close_dialog(cx);
                         action(window, cx);
                     });
-                row.child(if c.primary { b.primary() } else { b })
+                row.child(if c.danger {
+                    b.danger()
+                } else if c.primary {
+                    b.primary()
+                } else {
+                    b
+                })
             });
         dialog
-            .title(title.clone())
-            .child(text.clone())
+            .w(rems(28.0).to_pixels(window.rem_size()))
+            .title(div().font_semibold().child(title.clone()))
+            .child(div().text_sm().child(text.clone()))
             .footer(row)
     });
 }
@@ -203,10 +242,10 @@ impl Shell {
                 ask(
                     window,
                     cx,
-                    "Unsaved changes",
-                    format!("Quit without saving the changes in {n} slot(s)?"),
+                    "Quit without saving?",
+                    format!("The changes in {n} slot(s) will be lost."),
                     vec![
-                        Choice::new("Quit without saving", false, |_, cx| cx.quit()),
+                        Choice::new("Quit without saving", false, |_, cx| cx.quit()).danger(),
                         Choice::cancel(),
                     ],
                 );
@@ -372,12 +411,13 @@ impl Shell {
         ask(
             window,
             cx,
-            "Unsaved changes",
-            format!("Changing the folder drops the changes in {n} slot(s). Continue?"),
+            "Discard unsaved changes?",
+            format!("Changing the folder drops the changes in {n} slot(s)."),
             vec![
-                Choice::new("Drop changes", false, move |window, cx| {
+                Choice::new("Discard changes", false, move |window, cx| {
                     this.update(cx, |s, cx| s.pick(Pick::SaveFolder, window, cx));
-                }),
+                })
+                .danger(),
                 Choice::cancel(),
             ],
         );
@@ -392,12 +432,13 @@ impl Shell {
         ask(
             window,
             cx,
-            "Reload from disk",
-            format!("Reloading drops the changes in {n} slot(s). Continue?"),
+            "Reload from disk?",
+            format!("Reloading drops the changes in {n} slot(s)."),
             vec![
                 Choice::new("Reload", false, move |_, cx| {
                     this.update(cx, |s, cx| s.reload_now(cx));
-                }),
+                })
+                .danger(),
                 Choice::cancel(),
             ],
         );
@@ -459,8 +500,8 @@ impl Shell {
             Some(SaveOutcome::GameRunning) => ask(
                 window,
                 cx,
-                "The game is running",
-                "The game is running. Save anyway?".into(),
+                "Save while the game is running?",
+                "The game can overwrite the slots or read them while they are being written.".into(),
                 vec![
                     Choice::new("Save anyway", true, move |window, cx| {
                         this.update(cx, |s, cx| s.save(true, false, window, cx));
@@ -473,7 +514,7 @@ impl Shell {
                 ask(
                     window,
                     cx,
-                    "Changed on disk",
+                    "Slots changed on disk",
                     format!(
                         "The game wrote these slots after they were loaded: {}.",
                         names.join(", ")
@@ -487,12 +528,13 @@ impl Shell {
                             ask(
                                 window,
                                 cx,
-                                "Reload from disk",
-                                "Reloading drops your changes to those slots only; other slots keep their edits. Continue?".into(),
+                                "Reload those slots?",
+                                "Your changes to those slots are dropped; other slots keep their edits.".into(),
                                 vec![
-                                    Choice::new("Drop changes", false, move |_, cx| {
+                                    Choice::new("Discard changes", false, move |_, cx| {
                                         b.update(cx, |s, cx| s.reload_changed_now(cx));
-                                    }),
+                                    })
+                                    .danger(),
                                     Choice::cancel(),
                                 ],
                             );
@@ -504,7 +546,7 @@ impl Shell {
             Some(SaveOutcome::Failed(m)) => ask(
                 window,
                 cx,
-                "Save failed",
+                "Couldn\u{2019}t save",
                 m,
                 vec![Choice::new("OK", true, |_, _| {})],
             ),
@@ -518,6 +560,37 @@ impl Shell {
             }
             cx.notify();
         });
+    }
+
+    /// Runs `f` after any wheel-stepped value waiting for its commit has been committed, so
+    /// undo, redo, save and page changes see (and keep) what the boxes show. The flush runs
+    /// deferred, outside this view's update, because commits may update the shell itself.
+    fn after_flush(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&mut Shell, &mut Window, &mut Context<Shell>) + 'static,
+    ) {
+        if !wheel_pending() {
+            return f(self, window, cx);
+        }
+        let this = cx.entity();
+        window.defer(cx, move |window, cx| {
+            flush_wheel(window, cx);
+            this.update(cx, |s, cx| f(s, window, cx));
+        });
+    }
+
+    fn undo_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_flush(window, cx, |s, _, cx| s.undo(cx));
+    }
+
+    fn redo_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_flush(window, cx, |s, _, cx| s.redo(cx));
+    }
+
+    fn save_flushed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_flush(window, cx, |s, window, cx| s.save(false, false, window, cx));
     }
 
     fn undo(&mut self, cx: &mut Context<Self>) {
@@ -538,7 +611,11 @@ impl Shell {
         });
     }
 
-    pub fn set_page(&mut self, page: Page, cx: &mut Context<Self>) {
+    pub fn set_page(&mut self, page: Page, window: &mut Window, cx: &mut Context<Self>) {
+        self.after_flush(window, cx, move |s, _, cx| s.show_page(page, cx));
+    }
+
+    fn show_page(&mut self, page: Page, cx: &mut Context<Self>) {
         self.model.update(cx, |m, cx| {
             m.page = page;
             cx.notify();
@@ -562,7 +639,7 @@ impl Shell {
 
     /// Commits the typed points per level; on a refusal the message shows, and leaving the
     /// field restores the stored number.
-    fn commit_per_level(&mut self, blur: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn commit_per_level(&mut self, blur: bool, window: &mut Window, cx: &mut Context<Self>) {
         let text = self.per_level.read(cx).value().to_string();
         let (on, stored) = {
             let c = &self.model.read(cx).config;
@@ -648,17 +725,17 @@ impl Shell {
         .detach();
     }
 
+    /// The slot picker: slots grouped by kind, the current one selected; a click switches
+    /// and closes. Escape closes without switching.
     fn open_slot_picker(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.model.clone();
-        window.open_dialog(cx, move |dialog, _, cx| {
+        window.open_dialog(cx, move |dialog, window, cx| {
             let muted = cx.theme().muted_foreground;
-            let mut list = div()
-                .id("slot-list")
-                .flex()
-                .flex_col()
-                .gap_1()
-                .max_h(px(480.0))
-                .overflow_y_scroll();
+            let mut list = v_flex()
+                .gap_0p5()
+                .max_h(rems(30.0))
+                .overflow_y_scrollbar()
+                .id("slot-list");
             if let Some(st) = model.read(cx).state.as_ref() {
                 let mut group = String::new();
                 for e in slot_entries(&st.session) {
@@ -666,261 +743,310 @@ impl Shell {
                         group = e.group.clone();
                         list = list.child(
                             div()
-                                .pt_2()
-                                .text_sm()
+                                .px_2()
+                                .pt_3()
+                                .pb_1()
+                                .text_xs()
+                                .font_medium()
                                 .text_color(muted)
                                 .child(group.clone()),
                         );
                     }
                     let m = model.clone();
                     let index = e.index;
-                    let label = format!("{}{}", e.title, if e.dirty { " \u{25cf}" } else { "" });
-                    let b = Button::new(("slot", index))
-                        .label(label)
-                        .on_click(move |_, window, cx| {
-                            m.update(cx, |m, cx| {
-                                if let Some(st) = m.state.as_mut() {
-                                    st.slot = index;
-                                }
-                                cx.notify();
-                            });
-                            window.close_dialog(cx);
-                        });
+                    let selected = st.slot == index;
                     list = list.child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(if st.slot == index { b.primary() } else { b })
-                            .child(div().text_xs().text_color(muted).child(e.hint)),
+                        selectable_row(cx, ("slot", index), selected)
+                            .child(div().flex_1().min_w_0().truncate().child(e.title.clone()))
+                            .when(e.dirty, |r| {
+                                r.child(
+                                    div()
+                                        .text_xs()
+                                        .text_color(cx.theme().warning)
+                                        .child("\u{25cf} unsaved"),
+                                )
+                            })
+                            .child(div().text_xs().text_color(muted).child(e.hint))
+                            .on_click(move |_, window, cx| {
+                                flush_wheel(window, cx);
+                                m.update(cx, |m, cx| {
+                                    if let Some(st) = m.state.as_mut() {
+                                        st.slot = index;
+                                    }
+                                    cx.notify();
+                                });
+                                window.close_dialog(cx);
+                            }),
                     );
                 }
             }
-            dialog.title("Pick a slot").child(list)
+            dialog
+                .w(rems(30.0).to_pixels(window.rem_size()))
+                .title(div().font_semibold().child("Open slot"))
+                .child(list)
         });
+    }
+
+    /// Window chrome: app name and the slot picker on the leading side, the edit commands
+    /// on the trailing side. The rest of the bar drags the window.
+    fn title_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let m = self.model.read(cx);
+        let mut bar = TitleBar::new().child(
+            div()
+                .pr_3()
+                .text_sm()
+                .font_semibold()
+                .text_color(cx.theme().muted_foreground)
+                .child("FEFW Save Editor"),
+        );
+        let Some(st) = m.state.as_ref() else {
+            return bar;
+        };
+        let (title, dirty_slot) = slot_entries(&st.session)
+            .into_iter()
+            .find(|e| e.index == st.slot)
+            .map_or_else(|| ("(no slot)".to_string(), false), |e| (e.title, e.dirty));
+        let dirty = st.dirty_count();
+        let (undo_len, redo_len) = (st.session.undo_len(), st.session.redo_len());
+        // Controls in the bar sit in `occlude`d boxes: the kit marks the whole bar as the
+        // window's drag area, and on Windows a press over it is a caption press (the OS
+        // move loop eats the release, so a Button there never gets its click).
+        bar = bar
+            .child(
+                div().occlude().child(Button::new("slot")
+                    .small()
+                    .outline()
+                    .icon(IconName::HardDrive)
+                    .label(if dirty_slot {
+                        format!("{title} \u{25cf}")
+                    } else {
+                        title
+                    })
+                    .tooltip("Open another slot")
+                    .on_click(cx.listener(|this, _, window, cx| this.open_slot_picker(window, cx)))),
+            )
+            .child(div().flex_1())
+            .when(dirty > 0, |b| {
+                b.child(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().warning)
+                        .child(format!("\u{25cf} {dirty} unsaved")),
+                )
+            })
+            .child(
+                h_flex()
+                    .occlude()
+                    .gap_1()
+                    .mr_2()
+                    .child(
+                        Button::new("undo")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Undo2)
+                            .tooltip("Undo (Ctrl+Z)")
+                            .disabled(undo_len == 0)
+                            .on_click(cx.listener(|this, _, window, cx| this.undo_flushed(window, cx))),
+                    )
+                    .child(
+                        Button::new("redo")
+                            .small()
+                            .ghost()
+                            .icon(IconName::Redo2)
+                            .tooltip("Redo (Ctrl+Y)")
+                            .disabled(redo_len == 0)
+                            .on_click(cx.listener(|this, _, window, cx| this.redo_flushed(window, cx))),
+                    )
+                    .child(
+                        Button::new("save")
+                            .small()
+                            .primary()
+                            .label("Save")
+                            .tooltip("Save all changed slots (Ctrl+S)")
+                            .disabled(dirty == 0)
+                            .on_click(cx.listener(|this, _, window, cx| this.save_flushed(window, cx))),
+                    ),
+            );
+        bar
+    }
+
+    /// A band under the title bar for conditions that affect the whole session.
+    fn banner(&self, b: &Banner, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let (text, button) = match b {
+            Banner::IdsOnly(why) => (
+                format!("Names unavailable ({why}); showing ids only."),
+                Some(
+                    Button::new("pick-recomp")
+                        .small()
+                        .outline()
+                        .label("Pick folder\u{2026}")
+                        .tooltip("Pick the recomp folder (the one with fefw.ini)")
+                        .on_click(
+                            cx.listener(|this, _, window, cx| this.pick_recomp_folder(window, cx)),
+                        ),
+                ),
+            ),
+            Banner::LoadErrors(v) => (
+                format!(
+                    "Could not read: {}",
+                    v.iter()
+                        .map(|(n, e)| format!("{n} ({e})"))
+                        .collect::<Vec<_>>()
+                        .join("; ")
+                ),
+                None,
+            ),
+            Banner::ChangedOnDisk(n) => (
+                format!("Changed on disk since you started editing: {}", n.join(", ")),
+                None,
+            ),
+        };
+        h_flex()
+            .flex_none()
+            .gap_3()
+            .px_4()
+            .py_2()
+            .bg(cx.theme().warning.opacity(0.12))
+            .border_b_1()
+            .border_color(cx.theme().warning.opacity(0.4))
+            .text_sm()
+            .child(Icon::new(IconName::TriangleAlert).size_4().text_color(cx.theme().warning))
+            .child(div().flex_1().min_w_0().child(text))
+            .children(button)
+            .into_any_element()
+    }
+
+    fn sidebar(&self, page: Page, cx: &mut Context<Self>) -> impl IntoElement {
+        let item = |p: Page, cx: &mut Context<Self>| {
+            SidebarMenuItem::new(p.title())
+                .id(p.title())
+                .icon(p.icon())
+                .active(p == page)
+                .on_click(cx.listener(move |this, _, window, cx| this.set_page(p, window, cx)))
+        };
+        let data = [Page::Units, Page::Convoy, Page::Player, Page::Supports, Page::Flags];
+        Sidebar::new("nav")
+            .collapsible(SidebarCollapsible::None)
+            .w(rems(11.0))
+            .child(SidebarGroup::new("Save data").child(SidebarMenu::new().children(data.map(|p| item(p, cx)))))
+            .child(SidebarGroup::new("Editor").child(SidebarMenu::new().child(item(Page::Settings, cx))))
+    }
+
+    fn status_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let (left, unsaved, names) = self
+            .model
+            .read(cx)
+            .state
+            .as_ref()
+            .map_or((String::new(), String::new(), String::new()), |s| {
+                (
+                    s.status.clone(),
+                    unsaved_text(s.dirty_count()),
+                    status_names(&s.names),
+                )
+            });
+        h_flex()
+            .flex_none()
+            .gap_4()
+            .px_4()
+            .h_7()
+            .border_t_1()
+            .border_color(cx.theme().status_bar_border)
+            .bg(cx.theme().status_bar)
+            .text_xs()
+            .text_color(cx.theme().muted_foreground)
+            .child(div().flex_1().min_w_0().truncate().child(left))
+            .when(!unsaved.is_empty(), |d| {
+                d.child(div().text_color(cx.theme().warning).child(format!("\u{25cf} {unsaved}")))
+            })
+            .child(names)
     }
 }
 
 impl Render for Shell {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
-        let (page, loading, error) = {
+        let (page, loading, error, banner, has_state) = {
             let m = self.model.read(cx);
-            (m.page, m.loading, m.error.clone())
+            (
+                m.page,
+                m.loading,
+                m.error.clone(),
+                m.state.as_ref().and_then(|s| s.banner.clone()),
+                m.state.is_some(),
+            )
         };
 
-        let root = div()
+        let root = v_flex()
             .key_context("Shell")
             .track_focus(&self.focus)
             .on_action(
-                cx.listener(|this, _: &Save, window, cx| this.save(false, false, window, cx)),
+                cx.listener(|this, _: &Save, window, cx| this.save_flushed(window, cx)),
             )
-            .on_action(cx.listener(|this, _: &Undo, _, cx| this.undo(cx)))
-            .on_action(cx.listener(|this, _: &Redo, _, cx| this.redo(cx)))
+            .on_action(cx.listener(|this, _: &Undo, window, cx| this.undo_flushed(window, cx)))
+            .on_action(cx.listener(|this, _: &Redo, window, cx| this.redo_flushed(window, cx)))
             .on_action(cx.listener(|this, _: &Find, window, cx| {
                 match this.model.read(cx).page {
                     Page::Flags => this.flags.update(cx, |v, cx| v.focus_search(window, cx)),
                     Page::Supports => this.supports.update(cx, |v, cx| v.focus_search(window, cx)),
+                    Page::Units => this.units.update(cx, |v, cx| v.focus_search(window, cx)),
+                    Page::Convoy => this.convoy.update(cx, |v, cx| v.focus_search(window, cx)),
                     _ => {}
                 }
             }))
-            .on_action(cx.listener(|this, _: &NextPage, _, cx| {
+            .on_action(cx.listener(|this, _: &NextPage, window, cx| {
                 let p = this.model.read(cx).page.next();
-                this.set_page(p, cx);
+                this.set_page(p, window, cx);
             }))
             .on_action(cx.listener(|this, _: &Reload, window, cx| this.reload(window, cx)))
             .size_full()
-            .flex()
-            .flex_col()
             .bg(cx.theme().background)
-            .text_color(cx.theme().foreground);
+            .text_color(cx.theme().foreground)
+            .child(self.title_bar(cx));
 
-        let Some((dirty, title, banner, undo_len, redo_len)) =
-            self.model.read(cx).state.as_ref().map(|st| {
-                let title = slot_entries(&st.session)
-                    .into_iter()
-                    .find(|e| e.index == st.slot)
-                    .map_or_else(
-                        || "(no slot)".to_string(),
-                        |e| format!("{}{}", e.title, if e.dirty { " \u{25cf}" } else { "" }),
-                    );
-                (
-                    st.dirty_count(),
-                    title,
-                    st.banner.clone(),
-                    st.session.undo_len(),
-                    st.session.redo_len(),
+        if !has_state {
+            let body = match (&error, loading) {
+                (Some(e), false) => empty_state(
+                    cx,
+                    IconName::FolderOpen,
+                    "No save folder open",
+                    e.clone(),
                 )
-            })
-        else {
-            let text = match (&error, loading) {
-                (Some(e), _) => e.clone(),
-                _ => "Loading\u{2026}".to_string(),
-            };
-            let mut body = div().p_4().flex().flex_col().gap_2().child(text);
-            if error.is_some() && !loading {
-                body = body.child(
+                .child(
                     Button::new("pick-save")
-                        .label("Pick folder\u{2026}")
                         .primary()
+                        .label("Pick folder\u{2026}")
                         .on_click(cx.listener(|this, _, window, cx| {
                             this.pick(Pick::SaveFolder, window, cx)
                         })),
-                );
-            }
-            return root.child(body);
-        };
-
-        let bar = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .p_2()
-            .border_b_1()
-            .border_color(border)
-            .child(Button::new("slot").label(title).on_click(
-                cx.listener(|this, _, window, cx| this.open_slot_picker(window, cx)),
-            ))
-            .child(div().flex_1())
-            .child(div().text_sm().text_color(cx.theme().warning).child(if dirty > 0 {
-                format!("\u{25cf} {dirty} unsaved")
-            } else {
-                String::new()
-            }))
-            .child(
-                Button::new("undo")
-                    .label("Undo")
-                    .disabled(undo_len == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.undo(cx))),
-            )
-            .child(
-                Button::new("redo")
-                    .label("Redo")
-                    .disabled(redo_len == 0)
-                    .on_click(cx.listener(|this, _, _, cx| this.redo(cx))),
-            )
-            .child(
-                Button::new("save")
-                    .label("Save")
-                    .primary()
-                    .disabled(dirty == 0)
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.save(false, false, window, cx)),
-                    ),
-            );
-        let mut root = root.child(bar);
-
-        if let Some(b) = &banner {
-            let (text, button) = match b {
-                Banner::IdsOnly(why) => (
-                    format!("Names unavailable ({why}); showing ids only."),
-                    Some(
-                        Button::new("pick-recomp")
-                            .label("Pick folder\u{2026}")
-                            .on_click(cx.listener(|this, _, window, cx| {
-                                this.pick_recomp_folder(window, cx)
-                            })),
-                    ),
                 ),
-                Banner::LoadErrors(v) => (
-                    format!(
-                        "Could not read: {}",
-                        v.iter()
-                            .map(|(n, e)| format!("{n} ({e})"))
-                            .collect::<Vec<_>>()
-                            .join("; ")
-                    ),
-                    None,
-                ),
-                Banner::ChangedOnDisk(n) => (
-                    format!("Changed on disk since you started editing: {}", n.join(", ")),
-                    None,
-                ),
+                _ => empty_state(
+                    cx,
+                    IconName::LoaderCircle,
+                    "Loading saves\u{2026}",
+                    "Reading the slots and building the name tables.",
+                )
+                .child(help_text(cx, "This takes a few seconds the first time.")),
             };
-            root = root.child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .py_1()
-                    .bg(cx.theme().warning)
-                    .text_color(gpui::black())
-                    .child(div().flex_1().child(text))
-                    .children(button),
-            );
+            return root.child(body);
         }
 
-        let sidebar = Page::ALL.iter().fold(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .w(px(150.0))
-                .border_r_1()
-                .border_color(border),
-            |col, &p| {
-                let b = Button::new(p.title())
-                    .label(p.title())
-                    .on_click(cx.listener(move |this, _, _, cx| this.set_page(p, cx)));
-                col.child(if p == page { b.primary() } else { b })
-            },
-        );
-        let area = if page == Page::Settings {
-            settings::view(self, cx).into_any_element()
-        } else if page == Page::Units {
-            self.units.clone().into_any_element()
-        } else if page == Page::Convoy {
-            self.convoy.clone().into_any_element()
-        } else if page == Page::Player {
-            self.player.clone().into_any_element()
-        } else if page == Page::Supports {
-            self.supports.clone().into_any_element()
-        } else if page == Page::Flags {
-            self.flags.clone().into_any_element()
-        } else {
-            div()
-                .p_4()
-                .text_color(muted)
-                .child(format!("{} (coming)", page.title()))
-                .into_any_element()
+        let area = match page {
+            Page::Settings => settings::view(self, cx).into_any_element(),
+            Page::Units => self.units.clone().into_any_element(),
+            Page::Convoy => self.convoy.clone().into_any_element(),
+            Page::Player => self.player.clone().into_any_element(),
+            Page::Supports => self.supports.clone().into_any_element(),
+            Page::Flags => self.flags.clone().into_any_element(),
         };
-        let (left, right) = self
-            .model
-            .read(cx)
-            .state
-            .as_ref()
-            .map_or((String::new(), String::new()), |s| {
-                let unsaved = unsaved_text(s.dirty_count());
-                let names = status_names(&s.names);
-                let right = if unsaved.is_empty() {
-                    names
-                } else {
-                    format!("{unsaved}   {names}")
-                };
-                (s.status.clone(), right)
-            });
-        root.child(
-            div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .child(sidebar)
-                .child(div().flex_1().min_w_0().child(area)),
-        )
-        .child(
-            div()
-                .flex()
-                .px_3()
-                .py_1()
-                .border_t_1()
-                .border_color(border)
-                .text_sm()
-                .text_color(muted)
-                .child(div().flex_1().child(left))
-                .child(right),
-        )
+        root.children(banner.map(|b| self.banner(&b, cx)))
+            .child(
+                h_flex()
+                    .items_stretch()
+                    .flex_1()
+                    .min_h_0()
+                    .child(self.sidebar(page, cx))
+                    .child(div().flex_1().min_w_0().flex().flex_col().child(area)),
+            )
+            .child(self.status_bar(cx))
     }
 }

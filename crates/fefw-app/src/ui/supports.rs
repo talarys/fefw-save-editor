@@ -1,15 +1,20 @@
 //! The Supports page: pairs with their level and points, the points editor and the
 //! recorded conversations (view only).
-use gpui::{
-    AppContext, Context, Entity, InteractiveElement, IntoElement, ParentElement, Render,
-    StatefulInteractiveElement, Styled, Subscription, Window, div, px, uniform_list,
+use gpui_kit::{
+    AppContext, Context, Entity, IntoElement, ParentElement, Render,
+    StatefulInteractiveElement, Styled, Subscription, Window, div, rems, uniform_list,
 };
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
-use gpui_component::ActiveTheme;
+use gpui_kit::component::button::{Button, ButtonGroup};
+use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::tag::Tag;
+use gpui_kit::component::{ActiveTheme, Icon, IconName, Selectable, Sizable, h_flex, v_flex};
 
 use super::shell::{AppModel, Page};
-use super::widgets::{inferred_badge, inline_error};
+use super::widgets::{
+    LIST_WIDTH, VALUE_WIDTH, Width, content, empty_state, form_row, help_text, inferred_badge,
+    inline_warning, page, page_header, readout, scroll_area, section, selectable_row,
+    wheel_number,
+};
 use crate::model::search::Query;
 use crate::model::state::AppState;
 use crate::model::supports::{
@@ -26,6 +31,7 @@ pub struct SupportsView {
     selected: Option<u32>,
     slot: Option<usize>,
     away: bool,
+    scroll: gpui_kit::UniformListScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -55,6 +61,7 @@ impl SupportsView {
             selected: None,
             slot: None,
             away: true,
+            scroll: gpui_kit::UniformListScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -63,7 +70,7 @@ impl SupportsView {
         self.search.update(cx, |s, cx| s.focus(window, cx));
     }
 
-    fn data(&self, cx: &gpui::App) -> Option<(usize, SupportView)> {
+    fn data(&self, cx: &gpui_kit::App) -> Option<(usize, SupportView)> {
         self.model
             .read(cx)
             .state
@@ -151,46 +158,133 @@ fn pair_title(r: &SupportRow) -> String {
     }
 }
 
-fn chip(cx: &gpui::App, t: &Talk) -> impl IntoElement {
+/// One conversation: rank and seen state in words, the inferred badge where it applies.
+fn chip(t: &Talk) -> impl IntoElement {
     let text = format!("{} {}", t.rank, if t.seen { "seen" } else { "not seen" });
-    let mut d = div().flex().gap_1().px_2().border_1().border_color(cx.theme().border).child(text);
-    if !t.seen {
-        d = d.text_color(cx.theme().muted_foreground);
+    let base = if t.seen {
+        Tag::secondary().xsmall()
+    } else {
+        Tag::secondary().outline().xsmall()
+    };
+    h_flex()
+        .gap_1()
+        .child(base.child(text))
+        .children(t.inferred.then(inferred_badge))
+}
+
+impl SupportsView {
+    fn search_box(&self, cx: &Context<Self>) -> impl IntoElement {
+        Input::new(&self.search)
+            .prefix(Icon::new(IconName::Search).size_4().text_color(cx.theme().muted_foreground))
+            .cleanable(true)
     }
-    if t.inferred {
-        d = d.child(inferred_badge());
+
+    /// The points editor, level segments, conversations and notes for one pair.
+    fn detail(&self, r: &SupportRow, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let pair = r.pair;
+        let max = i64::from(fefw_save::supports::LEVEL_POINTS[4]);
+        let weak = cx.entity().downgrade();
+        let next = r
+            .next_at
+            .map_or("Maximum level".to_string(), |n| format!("Next level at {n} points"));
+        let points = h_flex()
+            .gap_2()
+            .child(
+                wheel_number(&self.points, 0..=max, true, move |window, cx| {
+                    let _ = weak.update(cx, |v, cx| v.commit(false, window, cx));
+                })
+                .w(VALUE_WIDTH * 1.5),
+            )
+            .child(
+                Button::new("sp-set")
+                    .small()
+                    .label("Set")
+                    .on_click(cx.listener(|this, _, window, cx| this.commit(true, window, cx))),
+            );
+        let mut levels = ButtonGroup::new("sp-levels").small().outline();
+        for (i, l) in LETTERS.iter().enumerate() {
+            levels = levels.child(
+                Button::new(("sp-lv", i))
+                    .label(*l)
+                    .selected(usize::from(r.level) - 1 == i)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.run(move |st, slot| set_level(st, slot, pair, i as u8), window, cx)
+                    })),
+            );
+        }
+        let mut talks = section(cx, "Conversations (view only)");
+        if r.talks.is_empty() {
+            talks = talks.child(help_text(cx, "None known for this pair."));
+        } else {
+            talks = talks.child(
+                h_flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .children(r.talks.iter().map(chip)),
+            );
+        }
+        if r.names_inferred {
+            talks = talks.footer("Conversation flags for this pair are inferred, not read from the game data.");
+        }
+        let mut status = h_flex().gap_2();
+        if r.names_inferred {
+            status = status.child(inferred_badge());
+        }
+        let body = content(Width::Wide)
+            .child(
+                section(cx, "Support")
+                    .child(readout(cx, "Level", letter(r.level)))
+                    .child(readout(cx, "Next level", next))
+                    .child(form_row("Points", points).error(self.error.clone()))
+                    .child(form_row("Set level", levels).help("Jumps to the first point of that level.")),
+            )
+            .child(talks);
+        page(cx)
+            .child(page_header(
+                cx,
+                pair_title(r),
+                Some(format!("{} points \u{b7} level {}", r.points, letter(r.level)).into()),
+                status,
+            ))
+            .child(scroll_area("support-detail").child(body))
+            .into_any_element()
     }
-    d
 }
 
 impl Render for SupportsView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
-        let border = cx.theme().border;
         let Some((_, view)) = self.data(cx) else {
-            return div().p_4().child("No save is open").into_any_element();
+            return page(cx)
+                .child(empty_state(cx, IconName::FolderOpen, "No save open", "Open a save folder to edit supports."))
+                .into_any_element();
         };
+        let q = Query::parse(&self.search.read(cx).value());
         if !view.table_found {
-            let q = Query::parse(&self.search.read(cx).value());
-            let mut col = div().p_4().flex().flex_col().gap_2().child(NO_TABLE_TEXT);
-            col = col.child(div().w(px(260.0)).child(Input::new(&self.search)));
+            let mut recorded = section(cx, "Recorded conversations");
+            let mut n = 0;
             for r in view
                 .recorded
                 .iter()
                 .filter(|r| q.words.iter().all(|w| r.search_text.to_lowercase().contains(w.as_str())))
             {
-                let mut line = div()
-                    .flex()
-                    .gap_2()
-                    .child(div().w(px(300.0)).child(format!("{} \u{2013} {}", r.a, r.b)));
-                for t in &r.talks {
-                    line = line.child(chip(cx, t));
-                }
-                col = col.child(line);
+                n += 1;
+                recorded = recorded.child(form_row(
+                    format!("{} \u{2013} {}", r.a, r.b),
+                    h_flex().flex_wrap().gap_2().children(r.talks.iter().map(chip)),
+                ));
             }
-            return col.into_any_element();
+            if n == 0 {
+                recorded = recorded.child(help_text(cx, "No recorded conversations to show."));
+            }
+            let body = content(Width::Wide)
+                .child(inline_warning(cx, NO_TABLE_TEXT))
+                .child(div().max_w(rems(20.0)).child(self.search_box(cx)))
+                .child(recorded);
+            return page(cx)
+                .child(page_header(cx, "Supports", None, div()))
+                .child(scroll_area("support-recorded").child(body))
+                .into_any_element();
         }
-        let q = Query::parse(&self.search.read(cx).value());
         let all: Vec<SupportRow> = view
             .rows
             .iter()
@@ -200,7 +294,8 @@ impl Render for SupportsView {
             .collect();
         let selected = self.selected;
         let this = cx.entity();
-        let list = uniform_list("support-rows", all.len(), {
+        let count = all.len();
+        let list = uniform_list("support-rows", count, {
             let rows = all.clone();
             move |range, _, cx| {
                 range
@@ -208,113 +303,82 @@ impl Render for SupportsView {
                         let r = rows[i].clone();
                         let pair = r.pair;
                         let this = this.clone();
-                        let next = r
-                            .next_at
-                            .map_or("max".to_string(), |n| format!("next at {n}"));
-                        let mut row = div()
-                            .id(("srow", i))
-                            .h(px(28.0))
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_2()
+                        let muted = cx.theme().muted_foreground;
+                        selectable_row(cx, ("srow", i), selected == Some(pair))
+                            .h(rems(2.25))
+                            .child(div().flex_1().min_w_0().truncate().child(pair_title(&r)))
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(rems(1.5))
+                                    .text_center()
+                                    .text_color(muted)
+                                    .child(letter(r.level)),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .w(rems(3.0))
+                                    .text_right()
+                                    .text_xs()
+                                    .text_color(muted)
+                                    .child(r.points.to_string()),
+                            )
                             .on_click(move |_, window, cx| {
                                 this.update(cx, |v, cx| v.select(pair, window, cx))
                             })
-                            .child(div().w(px(380.0)).child(pair_title(&r)))
-                            .child(div().w(px(30.0)).child(letter(r.level)))
-                            .child(div().w(px(60.0)).child(r.points.to_string()))
-                            .child(div().text_color(cx.theme().muted_foreground).child(next));
-                        if selected == Some(pair) {
-                            row = row.bg(cx.theme().accent);
-                        }
-                        row
                     })
                     .collect()
             }
         })
+        .track_scroll(&self.scroll)
         .flex_1()
-        .min_h_0();
-
-        let sel_row = selected.and_then(|p| view.rows.iter().chain(&view.unnamed).find(|r| r.pair == p));
-        let mut side = div()
-            .w(px(360.0))
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .border_l_1()
-            .border_color(border);
-        match sel_row {
-            None => side = side.child(div().text_color(muted).child("Select a pair")),
-            Some(r) => {
-                side = side
-                    .child(div().text_lg().child(pair_title(r)))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child("Points")
-                            .child(div().w(px(90.0)).child(Input::new(&self.points)))
-                            .child(
-                                Button::new("sp-set")
-                                    .label("Set")
-                                    .on_click(cx.listener(|this, _, window, cx| {
-                                        this.commit(true, window, cx)
-                                    })),
-                            ),
-                    );
-                let pair = r.pair;
-                let mut lv = div().flex().gap_1();
-                for (i, l) in LETTERS.iter().enumerate() {
-                    let on = usize::from(r.level) - 1 == i;
-                    let b = Button::new(("sp-lv", i)).label(*l).on_click(cx.listener(
-                        move |this, _, window, cx| {
-                            this.run(
-                                move |st, slot| set_level(st, slot, pair, i as u8),
-                                window,
-                                cx,
-                            )
-                        },
-                    ));
-                    lv = lv.child(if on { b.primary() } else { b });
-                }
-                side = side.child(lv);
-                if let Some(e) = &self.error {
-                    side = side.child(inline_error(cx, e.clone()));
-                }
-                side = side.child(div().text_sm().text_color(muted).child("Conversations (view only)"));
-                if r.talks.is_empty() {
-                    side = side.child(div().text_color(muted).child("None known for this pair"));
-                }
-                let mut chips = div().flex().flex_wrap().gap_1();
-                for t in &r.talks {
-                    chips = chips.child(chip(cx, t));
-                }
-                side = side.child(chips);
-                if r.names_inferred {
-                    side = side.child(div().text_xs().text_color(muted).child(
-                        "Conversation flags for this pair are inferred, not read from the game data.",
-                    ));
-                }
-            }
-        }
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
+        .min_h_0()
+        .p_2();
+        let list = super::widgets::list_scrollbar(&self.scroll, list);
+        let list_pane = v_flex()
+            .flex_none()
+            .w(LIST_WIDTH * 1.4)
+            .h_full()
+            .border_r_1()
+            .border_color(cx.theme().border)
             .child(
                 div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .p_2()
+                    .flex_none()
+                    .p_3()
                     .border_b_1()
-                    .border_color(border)
-                    .child(div().w(px(260.0)).child(Input::new(&self.search))),
+                    .border_color(cx.theme().border)
+                    .child(self.search_box(cx)),
             )
-            .child(div().flex_1().min_h_0().flex().child(list).child(side))
+            .child(list)
+            .child(
+                div()
+                    .flex_none()
+                    .px_3()
+                    .py_2()
+                    .border_t_1()
+                    .border_color(cx.theme().border)
+                    .child(help_text(cx, format!("{count} pairs"))),
+            );
+        let sel_row = selected
+            .and_then(|p| view.rows.iter().chain(&view.unnamed).find(|r| r.pair == p));
+        let right = match sel_row {
+            Some(r) => self.detail(r, cx),
+            None => page(cx)
+                .child(empty_state(
+                    cx,
+                    IconName::Heart,
+                    "No pair selected",
+                    "Pick a pair in the list to edit its support points and see its conversations.",
+                ))
+                .into_any_element(),
+        };
+        h_flex()
+            .items_stretch()
+            .size_full()
+            .bg(cx.theme().background)
+            .child(list_pane)
+            .child(div().flex_1().min_w_0().flex().flex_col().child(right))
             .into_any_element()
     }
 }

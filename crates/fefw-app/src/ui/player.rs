@@ -1,14 +1,17 @@
 //! The Player page: route header, wallet fields and run settings.
-use gpui::{
+use gpui_kit::{
     AppContext, Context, Entity, IntoElement, ParentElement, Render, Styled, Subscription, Window,
-    div, px,
+    div,
 };
-use gpui_component::{ActiveTheme, Disableable};
-use gpui_component::button::{Button, ButtonVariants};
-use gpui_component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::{Disableable, IconName, Selectable, Sizable};
+use gpui_kit::component::button::{Button, ButtonGroup};
+use gpui_kit::component::input::{InputEvent, InputState};
 
 use super::shell::{AppModel, Page};
-use super::widgets::inline_error;
+use super::widgets::{
+    VALUE_WIDTH, Width, content, empty_state, form_row, inline_error, inline_warning, page,
+    page_header, scroll_area, section, wheel_number,
+};
 use crate::model::player::{
     DIFFICULTIES, MODES, PlayerView, SETTINGS_NOTE, SettingsField, WalletField, options,
     parse_playthrough, player_view, set_settings_field, set_wallet_field,
@@ -84,7 +87,7 @@ impl PlayerPage {
         }
     }
 
-    fn view(&self, cx: &gpui::App) -> Option<(usize, PlayerView)> {
+    fn view(&self, cx: &gpui_kit::App) -> Option<(usize, PlayerView)> {
         self.model
             .read(cx)
             .state
@@ -171,54 +174,68 @@ impl PlayerPage {
 
 impl Render for PlayerPage {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let muted = cx.theme().muted_foreground;
         let Some((_, v)) = self.view(cx) else {
-            return div().p_4().child("No save is open").into_any_element();
+            return page(cx)
+                .child(empty_state(cx, IconName::FolderOpen, "No save open", "Open a save folder to edit the run."))
+                .into_any_element();
         };
-        let mut col = div().p_4().flex().flex_col().gap_3();
         let at = match (v.part, v.chapter) {
             (Some(p), Some(c)) => format!("Part {p}, chapter {c}"),
             _ => "Part and chapter unknown".to_string(),
         };
-        col = col.child(div().text_lg().child(format!("{} \u{b7} {at}", v.lord)));
+        let mut run = section(cx, "Run");
         if v.wallet.is_none() {
-            col = col.child("This save's wallet could not be located.");
+            run = run.child(inline_warning(cx, "This save's wallet could not be located."));
         }
         for (i, (f, label)) in FIELDS.iter().enumerate() {
-            if matches!(f, Field::Playthrough) {
-                continue;
-            }
-            col = col.child(self.num_row(i, label, v.wallet.is_some(), cx));
+            let enabled = if matches!(f, Field::Playthrough) {
+                v.settings.is_some()
+            } else {
+                v.wallet.is_some()
+            };
+            run = run.child(self.num_row(i, label, enabled, cx));
         }
-        col = col.child(div().text_lg().child("Run settings"));
+        let mut settings = section(cx, "Run settings");
         match v.settings {
-            None => col = col.child("This save's run settings could not be located."),
+            None => {
+                settings = settings.child(inline_warning(
+                    cx,
+                    "This save's run settings could not be located.",
+                ));
+            }
             Some(s) => {
-                col = col
-                    .child(self.choice_row(
+                settings = settings
+                    .child(form_row(
                         "Difficulty",
-                        "pl-diff",
-                        SettingsField::Difficulty,
-                        options(DIFFICULTIES, Some(s.difficulty)),
-                        s.difficulty,
-                        cx,
+                        self.choice(
+                            "pl-diff",
+                            SettingsField::Difficulty,
+                            options(DIFFICULTIES, Some(s.difficulty)),
+                            s.difficulty,
+                            cx,
+                        ),
                     ))
-                    .child(self.choice_row(
+                    .child(form_row(
                         "Mode",
-                        "pl-mode",
-                        SettingsField::Mode,
-                        options(MODES, Some(s.mode)),
-                        s.mode,
-                        cx,
+                        self.choice(
+                            "pl-mode",
+                            SettingsField::Mode,
+                            options(MODES, Some(s.mode)),
+                            s.mode,
+                            cx,
+                        ),
                     ))
-                    .child(self.num_row(3, FIELDS[3].1, true, cx))
-                    .child(div().text_sm().text_color(muted).child(SETTINGS_NOTE));
+                    .footer(SETTINGS_NOTE);
             }
         }
+        let mut body = content(Width::Form).child(run).child(settings);
         if let Some(e) = &self.notice {
-            col = col.child(inline_error(cx, e.clone()));
+            body = body.child(inline_error(cx, e.clone()));
         }
-        col.into_any_element()
+        page(cx)
+            .child(page_header(cx, v.lord.clone(), Some(at.into()), div()))
+            .child(scroll_area("player").child(body))
+            .into_any_element()
     }
 }
 
@@ -231,50 +248,48 @@ impl PlayerPage {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let n = &self.nums[i];
-        let mut col = div().flex().flex_col().child(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .child(div().w(px(120.0)).child(label))
-                .child(div().w(px(160.0)).child(Input::new(&n.input).disabled(!enabled)))
-                .child(
-                    Button::new(("pl-set", i))
-                        .label("Set")
-                        .disabled(!enabled)
-                        .on_click(cx.listener(move |this, _, window, cx| {
-                            // force a commit even when the text equals the synced text
-                            this.nums[i].synced = "\u{0}".into();
-                            this.commit(i, window, cx)
-                        })),
-                ),
-        );
-        if let Some(e) = &n.error {
-            col = col.child(inline_error(cx, e.clone()));
-        }
-        col
+        let view = cx.entity().downgrade();
+        let range = if i == 3 { 0..=255 } else { 0..=i64::from(u32::MAX) };
+        let control = gpui_kit::component::h_flex()
+            .gap_2()
+            .child(
+                wheel_number(&n.input, range, enabled, move |window, cx| {
+                    let _ = view.update(cx, |v, cx| v.commit(i, window, cx));
+                })
+                .w(VALUE_WIDTH * 2.0),
+            )
+            .child(
+                Button::new(("pl-set", i))
+                    .small()
+                    .label("Set")
+                    .disabled(!enabled)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        // force a commit even when the text equals the synced text
+                        this.nums[i].synced = "\u{0}".into();
+                        this.commit(i, window, cx)
+                    })),
+            );
+        form_row(label, control).error(n.error.clone())
     }
 
-    fn choice_row(
+    /// A segmented control: the current value is the selected segment.
+    fn choice(
         &self,
-        label: &'static str,
         id: &'static str,
         f: SettingsField,
         opts: Vec<(u8, String)>,
         current: u8,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut row = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(div().w(px(120.0)).child(label));
+    ) -> ButtonGroup {
+        let mut g = ButtonGroup::new(id).small().outline();
         for (v, text) in opts {
-            let b = Button::new((id, usize::from(v))).label(text).on_click(
-                cx.listener(move |this, _, window, cx| this.pick(f, v, window, cx)),
+            g = g.child(
+                Button::new((id, usize::from(v)))
+                    .label(text)
+                    .selected(v == current)
+                    .on_click(cx.listener(move |this, _, window, cx| this.pick(f, v, window, cx))),
             );
-            row = row.child(if v == current { b.primary() } else { b });
         }
-        row
+        g
     }
 }
