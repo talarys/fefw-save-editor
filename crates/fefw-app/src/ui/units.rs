@@ -396,6 +396,7 @@ impl UnitsView {
         let errors = [LEVEL, EXP].map(|i| self.fields[i].error.clone());
         let [a, b] = errors;
         form_row("Level", control)
+            .label_width(rems(3.0))
             .help("EXP 0 to 99; 100 EXP is one level. Changing the level keeps the EXP in level.")
             .error(a)
             .error(b)

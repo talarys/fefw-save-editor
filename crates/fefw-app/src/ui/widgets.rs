@@ -370,6 +370,7 @@ pub fn form_row(label: impl Into<SharedString>, control: impl IntoElement) -> Fo
         label: label.into(),
         control: control.into_any_element(),
         notes: Vec::new(),
+        label_width: LABEL_WIDTH,
     }
 }
 
@@ -384,9 +385,16 @@ pub struct FormRow {
     label: SharedString,
     control: AnyElement,
     notes: Vec<Note>,
+    label_width: Rems,
 }
 
 impl FormRow {
+    /// A narrower label column for rows whose label is short and sits beside other controls.
+    pub fn label_width(mut self, w: Rems) -> Self {
+        self.label_width = w;
+        self
+    }
+
     /// Muted help text under the control.
     pub fn help(mut self, t: impl Into<SharedString>) -> Self {
         self.notes.push(Note::Help(t.into()));
@@ -423,7 +431,7 @@ impl RenderOnce for FormRow {
             .child(
                 h_flex()
                     .flex_none()
-                    .w(LABEL_WIDTH)
+                    .w(self.label_width)
                     .min_h_8()
                     .text_sm()
                     .child(self.label),
