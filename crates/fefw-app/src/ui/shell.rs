@@ -769,9 +769,12 @@ impl Shell {
             .map_or_else(|| ("(no slot)".to_string(), false), |e| (e.title, e.dirty));
         let dirty = st.dirty_count();
         let (undo_len, redo_len) = (st.session.undo_len(), st.session.redo_len());
+        // Controls in the bar sit in `occlude`d boxes: the kit marks the whole bar as the
+        // window's drag area, and on Windows a press over it is a caption press (the OS
+        // move loop eats the release, so a Button there never gets its click).
         bar = bar
             .child(
-                Button::new("slot")
+                div().occlude().child(Button::new("slot")
                     .small()
                     .outline()
                     .icon(IconName::HardDrive)
@@ -781,7 +784,7 @@ impl Shell {
                         title
                     })
                     .tooltip("Open another slot")
-                    .on_click(cx.listener(|this, _, window, cx| this.open_slot_picker(window, cx))),
+                    .on_click(cx.listener(|this, _, window, cx| this.open_slot_picker(window, cx)))),
             )
             .child(div().flex_1())
             .when(dirty > 0, |b| {
@@ -794,8 +797,9 @@ impl Shell {
             })
             .child(
                 h_flex()
+                    .occlude()
                     .gap_1()
-                    .pr_2()
+                    .mr_2()
                     .child(
                         Button::new("undo")
                             .small()
