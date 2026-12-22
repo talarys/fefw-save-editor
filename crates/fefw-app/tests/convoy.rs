@@ -480,6 +480,18 @@ fn lines_search_opens_groups() {
     assert!(!l.iter().any(|x| matches!(x, Line::Row(r) if r.group == GroupKey::Materials)));
 }
 
+#[test]
+fn lines_search_matches_hex_id() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(2, 203, "S3", GroupKey::Materials),
+    ];
+    let l = lines(&all_groups(&n), &rows, &Query::parse("0x000000cb"), &HashSet::new());
+    assert_eq!(l.len(), 2);
+    assert!(matches!(&l[1], Line::Row(r) if r.id == 203));
+}
+
 fn forged(id: u32) -> Slot {
     Slot {
         qty: 1,

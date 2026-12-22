@@ -9,13 +9,14 @@ use gpui::{
 use gpui_component::button::{Button, ButtonVariants};
 use gpui_component::input::{Input, InputEvent, InputState};
 use gpui_component::{ActiveTheme, Disableable, WindowExt};
+use std::collections::HashSet;
 
 use super::picker::{OnPick, PickerView};
 use super::shell::{AppModel, Page};
 use super::widgets::{inferred_badge, inline_error};
 use crate::model::convoy::{
-    self as m, ConvoyRow, DAMAGED_TEXT, Health, STACK_MAX, add, apply_convoy,
-    remove, set_qty, view,
+    self as m, DAMAGED_TEXT, GroupKey, Health, Line, STACK_MAX, add, all_groups, apply_convoy,
+    give_all, group_items, group_label, lines, remove, set_group_qty, set_qty, view,
 };
 use crate::model::search::{Picker, Query, shown};
 use crate::model::state::AppState;
@@ -37,6 +38,9 @@ pub struct ConvoyView {
     /// Selected slot index and the item it held when selected.
     selected: Option<(usize, u32)>,
     slot: Option<usize>,
+    /// Groups folded shut (session only); every group starts folded.
+    collapsed: HashSet<GroupKey>,
+    collapsed_init: bool,
     notice: Option<String>,
     away: bool,
     _subs: Vec<Subscription>,
@@ -67,13 +71,15 @@ impl ConvoyView {
             qty_error: None,
             selected: None,
             slot: None,
+            collapsed: HashSet::new(),
+            collapsed_init: false,
             notice: None,
             away: true,
             _subs: subs,
         }
     }
 
-    fn data(&self, cx: &App) -> Option<(usize, m::Health, Vec<ConvoyRow>, usize)> {
+    fn data(&self, cx: &App) -> Option<(usize, m::Health, Vec<m::ConvoyRow>, usize)> {
         self.model.read(cx).state.as_ref().map(|st| {
             let (h, rows, free) = view(&st.session, st.slot, &st.names);
             (st.slot, h, rows, free)
@@ -221,74 +227,196 @@ impl ConvoyView {
         );
     }
 
-    fn open_materials(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn open_group(&mut self, key: GroupKey, all: bool, window: &mut Window, cx: &mut Context<Self>) {
         let model = self.model.clone();
-        let input = cx.new(|cx| InputState::new(window, cx).default_value("5"));
-        let err: Entity<Option<String>> = cx.new(|_| None);
-        window.open_dialog(cx, move |dialog, _, cx| {
-            let (input, err2, model) = (input.clone(), err.clone(), model.clone());
-            let mut col = div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .child("Set every material to this quantity (added when absent).")
-                .child(
-                    div()
-                        .flex()
-                        .gap_1()
-                        .text_xs()
-                        .child(inferred_badge())
-                        .child("Which items count as materials and where they go is inferred from saves."),
-                )
-                .child(div().w(px(120.0)).child(Input::new(&input)));
-            if let Some(e) = err.read(cx) {
-                col = col.child(inline_error(cx, e.clone()));
+        let label = group_label(key);
+        let view = cx.new(|cx| {
+            let input = cx.new(|cx| InputState::new(window, cx).default_value("1"));
+            let sub = cx.subscribe_in(&input, window, |_, _, e: &InputEvent, _, cx| {
+                if matches!(e, InputEvent::Change) {
+                    cx.notify();
+                }
+            });
+            GroupDialog {
+                model,
+                key,
+                all,
+                input,
+                error: None,
+                _sub: sub,
             }
-            dialog.title("All materials").child(col).footer(
-                Button::new("mat-go").label("Apply").primary().on_click(
-                    move |_, window, cx| {
-                        let text = input.read(cx).value().to_string();
-                        let r = parse_qty(&text).and_then(|q| {
-                            if q == 0 {
-                                return Err("Quantity must be at least 1".to_string());
-                            }
-                            model.update(cx, |model, cx| {
-                                let r = match model.state.as_mut() {
-                                    Some(st) => {
-                                        let slot = st.slot;
-                                        let names = st.names.clone();
-                                        let mut rep = None;
-                                        let r = apply_convoy(st, slot, |c| {
-                                            let ids = m::group_items(&names, m::GroupKey::Materials);
-                                            let (d, r) = m::give_all(c, &names, &ids, q)?;
-                                            rep = Some(r);
-                                            Ok(d)
-                                        });
-                                        if let (Ok(()), Some(r)) = (&r, rep) {
-                                            st.status = format!(
-                                                "Materials: {} set, {} added, {} refused (home-slot and materials rules are inferred)",
-                                                r.set, r.added_stacks, r.refused()
-                                            );
-                                        }
-                                        r
-                                    }
-                                    None => Err("No save is open".to_string()),
-                                };
-                                cx.notify();
-                                r
-                            })
-                        });
-                        match r {
-                            Ok(()) => window.close_dialog(cx),
-                            Err(e) => err2.update(cx, |v, cx| {
-                                *v = Some(e);
-                                cx.notify();
-                            }),
-                        }
-                    },
-                ),
-            )
         });
+        let title = format!("Set quantity: {label}");
+        window.open_dialog(cx, move |dialog, _, _| {
+            dialog.title(title.clone()).child(view.clone())
+        });
+    }
+
+    fn toggle(&mut self, key: GroupKey, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(&key) {
+            self.collapsed.insert(key);
+        }
+        cx.notify();
+    }
+}
+
+/// The body of the two group dialogs ("Set quantity" for stacks present, "Set quantity of all").
+struct GroupDialog {
+    model: Entity<AppModel>,
+    key: GroupKey,
+    all: bool,
+    input: Entity<InputState>,
+    error: Option<String>,
+    _sub: Subscription,
+}
+
+impl GroupDialog {
+    /// Dry run on the current convoy: the preview lines, or the reason the input is refused.
+    fn preview(&self, cx: &App) -> Result<Vec<(String, bool)>, String> {
+        let q = parse_qty(&self.input.read(cx).value())?;
+        let st = self.model.read(cx).state.as_ref().ok_or("No save is open")?;
+        let c = m::read_convoy(st, st.slot).ok_or("This save has no convoy")?;
+        if self.all {
+            let ids = group_items(&st.names, self.key);
+            let (_, r) = give_all(&c, &st.names, &ids, q)?;
+            let mut v = vec![(
+                format!(
+                    "Sets {}, adds {} stacks and {} copies. Copies need {} free slots; {} are free.",
+                    r.set, r.added_stacks, r.added_copies, r.copies_needed, r.pool_free
+                ),
+                false,
+            )];
+            if r.refused() > 0 {
+                v.push((
+                    format!(
+                        "{} item(s) would be refused: {} no free slot, {} slot unknown, {} slot taken.",
+                        r.refused(),
+                        r.no_room,
+                        r.no_home,
+                        r.blocked
+                    ),
+                    true,
+                ));
+            }
+            Ok(v)
+        } else {
+            let (_, r) = set_group_qty(&c, &st.names, self.key, q)?;
+            Ok(vec![(
+                format!("Sets {}, skips {} (per-copy or forged).", r.set, r.skipped),
+                false,
+            )])
+        }
+    }
+
+    fn apply(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self.key;
+        let all = self.all;
+        let label = group_label(key);
+        let r = parse_qty(&self.input.read(cx).value()).and_then(|q| {
+            self.model.update(cx, |model, cx| {
+                let r = match model.state.as_mut() {
+                    Some(st) => {
+                        let slot = st.slot;
+                        let names = st.names.clone();
+                        let ids = group_items(&names, key);
+                        let mut status = String::new();
+                        let r = apply_convoy(st, slot, |c| {
+                            if all {
+                                let (d, r) = give_all(c, &names, &ids, q)?;
+                                status = format!(
+                                    "{label}: {} items set to {q} ({} stacks set, {} stacks and {} copies added), {} refused (home-slot rule is inferred)",
+                                    ids.len().saturating_sub(r.refused()),
+                                    r.set,
+                                    r.added_stacks,
+                                    r.added_copies,
+                                    r.refused()
+                                );
+                                Ok(d)
+                            } else {
+                                let (d, r) = set_group_qty(c, &names, key, q)?;
+                                status = format!(
+                                    "{label}: {} set, {} skipped (per-copy or forged)",
+                                    r.set, r.skipped
+                                );
+                                Ok(d)
+                            }
+                        });
+                        if r.is_ok() {
+                            st.status = status;
+                        }
+                        r
+                    }
+                    None => Err("No save is open".to_string()),
+                };
+                cx.notify();
+                r
+            })
+        });
+        match r {
+            Ok(()) => window.close_dialog(cx),
+            Err(e) => {
+                self.error = Some(e);
+                cx.notify();
+            }
+        }
+    }
+}
+
+impl Render for GroupDialog {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let text = if self.all {
+            "Set quantity of each to N. Stacks are set to N (added when absent); per-copy items are topped up to N copies, never beyond, never removed."
+        } else {
+            "Sets every stacking item of this type already in the convoy. Per-copy items and forged copies are skipped."
+        };
+        let mut col = div().flex().flex_col().gap_2().child(text);
+        if self.all {
+            col = col.child(
+                div()
+                    .flex()
+                    .gap_1()
+                    .text_xs()
+                    .child(inferred_badge())
+                    .child("Where items go is inferred from saves."),
+            );
+        }
+        col = col.child(div().w(px(120.0)).child(Input::new(&self.input)));
+        let mut ok = true;
+        match self.preview(cx) {
+            Ok(lines) => {
+                for (l, warn) in lines {
+                    let c = if warn {
+                        cx.theme().warning
+                    } else {
+                        cx.theme().muted_foreground
+                    };
+                    col = col.child(div().text_sm().text_color(c).child(l));
+                }
+            }
+            Err(e) => {
+                ok = false;
+                col = col.child(inline_error(cx, e));
+            }
+        }
+        if let Some(e) = &self.error {
+            col = col.child(inline_error(cx, e.clone()));
+        }
+        col.child(
+            div()
+                .flex()
+                .justify_end()
+                .gap_2()
+                .child(Button::new("grp-cancel").label("Cancel").on_click(|_, window, cx| {
+                    window.close_dialog(cx)
+                }))
+                .child(
+                    Button::new("grp-apply")
+                        .label("Apply")
+                        .primary()
+                        .disabled(!ok)
+                        .on_click(cx.listener(|this, _, window, cx| this.apply(window, cx))),
+                ),
+        )
     }
 }
 
@@ -308,58 +436,99 @@ impl Render for ConvoyView {
         let editable = matches!(health, Health::Ok | Health::Unknown(_));
         let can_add = editable && !ids_only;
         let q = Query::parse(&self.search.read(cx).value());
-        let shown_rows: Vec<ConvoyRow> = rows
-            .into_iter()
-            .filter(|r| {
-                q.words.iter().all(|w| {
-                    r.search_text.to_lowercase().contains(w.as_str())
-                        || format!("{:08x}", r.id).contains(w.trim_start_matches("0x"))
-                })
-            })
-            .collect();
+        let groups = self
+            .model
+            .read(cx)
+            .state
+            .as_ref()
+            .map(|st| all_groups(&st.names))
+            .unwrap_or_default();
+        if !self.collapsed_init {
+            self.collapsed_init = true;
+            self.collapsed = groups.iter().copied().chain(rows.iter().map(|r| r.group)).collect();
+        }
+        let searching = !q.words.is_empty();
+        let shown_lines = lines(&groups, &rows, &q, &self.collapsed);
         let selected = self.selected.map(|s| s.0);
         let this = cx.entity();
-        let list = uniform_list("convoy-rows", shown_rows.len(), {
-            let rows = shown_rows.clone();
+        let list = uniform_list("convoy-rows", shown_lines.len(), {
+            let lines = shown_lines;
             move |range, _, cx| {
                 range
-                    .map(|i| {
-                        let r = rows[i].clone();
-                        let (index, id) = (r.index, r.id);
-                        let this = this.clone();
-                        let kind = match r.own_slot {
-                            Some(true) => "per copy",
-                            Some(false) => "stack",
-                            None => "",
-                        };
-                        let mut row = div()
-                            .id(("crow", index))
-                            .h(px(28.0))
-                            .flex()
-                            .items_center()
-                            .gap_3()
-                            .px_2()
-                            .on_click(move |_, window, cx| {
-                                this.update(cx, |v, cx| v.select(index, id, window, cx))
-                            })
-                            .child(div().w(px(40.0)).child((r.index + 1).to_string()))
-                            .child(div().w(px(340.0)).child(shown(&r.name)))
-                            .child(div().w(px(50.0)).child(r.qty.to_string()))
-                            .child(div().w(px(70.0)).text_color(cx.theme().muted_foreground).child(
-                                if r.forge > 0 {
-                                    format!("forge +{}", r.forge)
-                                } else {
-                                    String::new()
-                                },
-                            ))
-                            .child(div().text_color(cx.theme().muted_foreground).child(kind));
-                        if r.inferred && r.own_slot.is_some() {
-                            row = row.child(inferred_badge());
+                    .map(|i| match lines[i].clone() {
+                        Line::Header { key, label, count, open } => {
+                            let (t1, t2, t3) = (this.clone(), this.clone(), this.clone());
+                            let arrow = if open { "\u{25be}" } else { "\u{25b8}" };
+                            div()
+                                .id(("chead", i))
+                                .h(px(28.0))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .px_2()
+                                .bg(cx.theme().secondary)
+                                .on_click(move |_, _, cx| {
+                                    if !searching {
+                                        t1.update(cx, |v, cx| v.toggle(key, cx))
+                                    }
+                                })
+                                .child(format!("{arrow} {label} ({count})"))
+                                .child(div().flex_1())
+                                .child(
+                                    Button::new(("cg-set", i))
+                                        .label("Set qty\u{2026}")
+                                        .disabled(!can_add)
+                                        .on_click(move |_, window, cx| {
+                                            t2.update(cx, |v, cx| v.open_group(key, false, window, cx))
+                                        }),
+                                )
+                                .child(
+                                    Button::new(("cg-all", i))
+                                        .label("Set quantity of all\u{2026}")
+                                        .disabled(!can_add)
+                                        .on_click(move |_, window, cx| {
+                                            t3.update(cx, |v, cx| v.open_group(key, true, window, cx))
+                                        }),
+                                )
                         }
-                        if selected == Some(index) {
-                            row = row.bg(cx.theme().accent);
+                        Line::Row(r) => {
+                            let (index, id) = (r.index, r.id);
+                            let this = this.clone();
+                            let kind = match r.own_slot {
+                                Some(true) => "per copy",
+                                Some(false) => "stack",
+                                None => "",
+                            };
+                            let mut row = div()
+                                .id(("crow", index))
+                                .h(px(28.0))
+                                .flex()
+                                .items_center()
+                                .gap_3()
+                                .pl_6()
+                                .pr_2()
+                                .on_click(move |_, window, cx| {
+                                    this.update(cx, |v, cx| v.select(index, id, window, cx))
+                                })
+                                .child(div().w(px(40.0)).child((r.index + 1).to_string()))
+                                .child(div().w(px(340.0)).child(shown(&r.name)))
+                                .child(div().w(px(50.0)).child(r.qty.to_string()))
+                                .child(div().w(px(70.0)).text_color(cx.theme().muted_foreground).child(
+                                    if r.forge > 0 {
+                                        format!("forge +{}", r.forge)
+                                    } else {
+                                        String::new()
+                                    },
+                                ))
+                                .child(div().text_color(cx.theme().muted_foreground).child(kind));
+                            if r.inferred && r.own_slot.is_some() {
+                                row = row.child(inferred_badge());
+                            }
+                            if selected == Some(index) {
+                                row = row.bg(cx.theme().accent);
+                            }
+                            row
                         }
-                        row
                     })
                     .collect()
             }
@@ -380,12 +549,6 @@ impl Render for ConvoyView {
                     .label("Add item")
                     .disabled(!can_add)
                     .on_click(cx.listener(|this, _, window, cx| this.open_add(window, cx))),
-            )
-            .child(
-                Button::new("cv-mat")
-                    .label("All materials\u{2026}")
-                    .disabled(!can_add)
-                    .on_click(cx.listener(|this, _, window, cx| this.open_materials(window, cx))),
             )
             .child(div().text_sm().text_color(muted).child(format!("{free} free slots")));
         let sel = self.selected;
@@ -428,7 +591,7 @@ impl Render for ConvoyView {
         if ids_only {
             notes = notes.child(
                 div().text_color(muted).child(
-                    "Without name tables, adding items and All materials are off; quantities of existing slots can still change.",
+                    "Without name tables, adding items and the group buttons are off; quantities of existing slots can still change.",
                 ),
             );
         }

@@ -574,7 +574,10 @@ pub fn lines(
     collapsed: &HashSet<GroupKey>,
 ) -> Vec<Line> {
     let hit = |r: &ConvoyRow| {
-        q.words.iter().all(|w| r.search_text.to_lowercase().contains(w.as_str()))
+        q.words.iter().all(|w| {
+            r.search_text.to_lowercase().contains(w.as_str())
+                || format!("{:08x}", r.id).contains(w.trim_start_matches("0x"))
+        })
     };
     let searching = !q.words.is_empty();
     let mut keys: Vec<GroupKey> = groups.iter().copied().chain(rows.iter().map(|r| r.group)).collect();
@@ -598,6 +601,15 @@ pub fn lines(
         }
     }
     out
+}
+
+/// The slot's convoy as stored now (for dry runs in dialogs).
+pub fn read_convoy(st: &AppState, slot: usize) -> Option<Convoy> {
+    st.session
+        .slots()
+        .get(slot)
+        .and_then(|s| convoy::read(&s.payload).ok())
+        .flatten()
 }
 
 /// Reads the slot's convoy, refuses unless it is healthy, applies `f` and records the edit.

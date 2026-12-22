@@ -37,13 +37,22 @@ A section is added per page as it lands.
 4. Add item: pick an item, set a quantity, click it. A weapon-type item adds that many copies in free slots (quantity 1 each). A stacking item adds to its stack or into its own slot.
    If the app cannot tell which slot a stacking item belongs in (few stacks around it), it says so and changes nothing.
 5. Add more copies than free slots: refused with a message, nothing changes.
-6. All materials...: enter a quantity; the status bar says how many were set, added, skipped. Every material row now shows that quantity.
+6. (Replaced by the group buttons, see the next block.)
 7. Undo restores each step; Ctrl+S then reopen: the convoy keeps the changes.
-8. Ids-only mode: Add item and All materials are greyed out; the note explains it; changing a quantity of an existing row still works.
+8. Ids-only mode: Add item and the group buttons are greyed out; the note explains it; changing a quantity of an existing row still works.
 9. Damaged list (only if a slot has the same stack twice): yellow explanation, all controls off. Game-written saves are not flagged.
 10. Known gap: a few consumables are kept one per slot by the game; adding one of them puts it in a slot the game ignores.
 
 Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
+
+### Convoy: groups (plan 4)
+1. Groups start collapsed; each header shows the type and its item count. Click a header: it opens/closes. Switch page and back: it stays as left.
+2. Search opens the groups that have a match and shows only those rows; clearing the search brings back your open/closed state. Every type is listed even with 0 items.
+3. `Set qty...` on a weapon group: the dialog preview says everything is skipped; Apply changes nothing. On a stacking group: sets the stacks already present, status bar reports set/skipped, one undo step.
+4. `Set quantity of all...` shows "Set quantity of each to N" and a preview (sets, adds, free slots); changing the number updates the preview at once. Apply: status `N items set to N (...)`. Per-copy items are topped up to N copies, never beyond, never removed.
+5. On a nearly full convoy the preview shows a yellow warning with the refused counts; Apply reports them. Cancel changes nothing. A bad quantity (`0`, `1000`, `x`) shows a red message and disables Apply.
+6. Materials, `Set quantity of all...` does what the old All materials did. Undo restores in one step.
+7. Ids-only mode: the group buttons are greyed.
 
 ## Player
 1. Open Player. Header shows lord (or `route <code>`), part and chapter. Gold, Renown EXP, Karma shards and Playthrough show the stored numbers.
