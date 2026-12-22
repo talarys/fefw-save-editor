@@ -240,4 +240,27 @@ fn mods_from_dump() {
     assert!(t.units.len() >= base.units.len());
     assert!(t.skills.len() >= base.skills.len());
     assert_eq!(t.report.mod_files, files.len());
+    // column mapping sanity, structure only: mod-added items mostly have a name, and the numeric
+    // columns stay inside the range the base game uses
+    let added: Vec<_> = t
+        .items
+        .iter()
+        .filter(|(id, _)| !base.items.contains_key(id))
+        .collect();
+    if !added.is_empty() {
+        let named = added.iter().filter(|(_, e)| e.name.is_some()).count();
+        let pct = named * 100 / added.len();
+        println!("mod-added items {}, named {pct}%", added.len());
+        assert!(pct >= 50, "mod-added items named {pct}%");
+    }
+    let max = |f: fn(&fefw_data::tables::ItemInfo) -> u8| {
+        base.item_info.values().map(f).max().unwrap_or(0)
+    };
+    let (mk, mu, mg) = (max(|i| i.kind), max(|i| i.uses), max(|i| i.usage));
+    for (id, i) in &t.item_info {
+        assert!(i.kind <= mk, "kind {} > {mk} for {id}", i.kind);
+        // mods may raise durability above the base maximum; only absurd values flag a bad column
+        assert!(i.uses <= mu.max(99), "uses {} > {mu} for {id}", i.uses);
+        assert!(i.usage <= mg, "usage {} > {mg} for {id}", i.usage);
+    }
 }
