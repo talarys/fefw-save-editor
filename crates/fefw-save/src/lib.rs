@@ -7,5 +7,6 @@ pub mod error;
 pub mod flags;
 pub mod hash;
 pub mod player;
+pub mod supports;
 pub mod tree;
 pub mod units;
