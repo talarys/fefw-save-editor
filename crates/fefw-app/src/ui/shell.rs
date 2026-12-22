@@ -15,6 +15,7 @@ use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
 use super::convoy::ConvoyView;
 use super::player::PlayerPage;
+use super::supports::SupportsView;
 use super::units::UnitsView;
 use super::widgets::apply_accent;
 use crate::model::config::{
@@ -160,6 +161,7 @@ pub struct Shell {
     units: Entity<UnitsView>,
     convoy: Entity<ConvoyView>,
     player: Entity<PlayerPage>,
+    supports: Entity<SupportsView>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -217,11 +219,13 @@ impl Shell {
         let units = cx.new(|cx| UnitsView::new(model.clone(), window, cx));
         let convoy = cx.new(|cx| ConvoyView::new(model.clone(), window, cx));
         let player = cx.new(|cx| PlayerPage::new(model.clone(), window, cx));
+        let supports = cx.new(|cx| SupportsView::new(model.clone(), window, cx));
         let mut shell = Shell {
             model,
             units,
             convoy,
             player,
+            supports,
             focus,
             _subs: vec![activation],
         };
@@ -789,6 +793,8 @@ impl Render for Shell {
             self.convoy.clone().into_any_element()
         } else if page == Page::Player {
             self.player.clone().into_any_element()
+        } else if page == Page::Supports {
+            self.supports.clone().into_any_element()
         } else {
             div()
                 .p_4()

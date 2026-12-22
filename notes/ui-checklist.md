@@ -45,3 +45,14 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 6. The note under the settings says they are written into every copy inside the slot.
 7. Undo, Redo follow the page. Ctrl+S then reopen: gold and difficulty are as saved (playthrough re-read: reopen shows the number you set).
 8. Switch slot: all fields reload for that slot; half-typed text is dropped.
+
+## Supports
+1. Open Supports. The list shows pairs as `A - B`, a level letter (`-`, C, B, A, S), points and "next at N" (or "max"). Search narrows by either name, key or hex pair id.
+2. Select a pair: the right panel shows the points field, five level buttons (current one highlighted) and the conversations as chips (`C seen`, `B not seen`...). An "inferred" badge on chips means the flag names are not read from the game data.
+3. Type points (`400`), Enter or Set: level letter and "next at" update; Undo/Save light up. `3201`, `abc`, empty: red message, nothing changes.
+4. Click a level button (e.g. A): points jump to that level's start (0 / 400 / 1400 / 2400 / 3200). Same level again: no undo step.
+5. Undo restores points; other pairs never change.
+6. Ctrl+S then reopen: the points are as saved.
+7. Ids-only mode: the page says "Support points could not be located in this save." and lists nothing editable (recorded conversations only appear with name tables).
+8. Switch slot: selection clears and the list reloads. Conversation chips are view only (flags are edited on the Flags page).
+9. A pair hash that no known pair explains would show as `unknown 0x...` at the end of the list (not expected in normal saves).

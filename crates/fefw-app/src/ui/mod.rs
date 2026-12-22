@@ -5,6 +5,7 @@ pub mod picker;
 pub mod player;
 pub mod settings;
 pub mod shell;
+pub mod supports;
 pub mod units;
 pub mod widgets;
 
