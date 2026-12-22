@@ -55,9 +55,8 @@ name tables from the user's dump.
   bits of FNV-1 64 over the UTF-8 id string (`PID_…`, `JID_…`, `IID_…`, …). The reference's `fefw_core.py` is the
   primary source for this layout; `fefw_save.py` and `fefw_layer.py` hold the older scanning code and the id rules.
 - **Game data:** base romfs at `nup_dump\updates\131072\romfs` (has `GameData\*.bin`, `Msg\`). Mods live in
-  `mods\<name>\` and do not share one format: some ship romfs files in the base formats, the skill mods ship their own
-  JSON (`romfs\GameData\Classes\engage_skills.json` and similar), the bond accessories mod ships CSV
-  (`ACCESSORIES.en.csv`), and several are code-only DLLs whose added content has no data file to read.
+  `mods\<name>\`. The data mods share one JSON patch format (`romfs\GameData\Classes\<id>.json`; see Name tables);
+  several mods are code-only DLLs whose added content has no data file to read.
 - **The reference editor has already been used on these saves:** `Auto.bak`, `Auto.bak30…38` and `_snapshots\` exist.
   Our backups use the same naming so the two editors can be used side by side.
 - **Toolchain:** Rust 1.99. gpui 0.3.0 and gpui-component 1.0.0 on crates.io, pinned to exact versions.
@@ -128,10 +127,13 @@ crates/fefw-app    the gpui application.
   tables: units (incl. generic soldiers), classes, items (with type and forge level), skills/arts, flag names
   (English beside the original Japanese id), support pairs. The reference's `build_*.py` and `msbt.py` show which
   files hold what and how the message files are read.
-- Mods: files in a mod's `romfs\` that use the base formats are layered on top of the base romfs (a mod's file
-  replaces the base file). On top of that, v1 reads the mod formats found on this PC that list names: the skill mods'
-  JSON and the bond accessories' CSV. Content added only by mod code (DLLs) has no data to read and shows as
-  `unknown 0x…`. Each mod reader is a small, separate module so more can be added later.
+- Mods (revised 2026-12-22 after surveying the mods on this PC): the data mods ship no base-format romfs files to
+  layer. They all use one JSON patch format (`romfs/GameData/Classes/<id>.json`): `table_patches` rows keyed by
+  string keys (`IID_…`, `SID_…`, `PID_…`, `JID_…`), `msbt_patches` (label to text per language), and
+  `custom_skills` / `classes`. One JSON patch reader covers every data mod; the bond CSV only repeats its JSON and is
+  not read. The save id of a key is the low 32 bits of fnv1_64 over the key string. Content added only by mod code
+  (DLLs) has no data to read and shows as `unknown 0x…`. The reader is a small, separate module so other mod formats
+  can be added later.
 - The tables are stored as one file in the app's data folder (`%APPDATA%\fefw-save-editor\names-<hash>.bin` or
   JSON), keyed by the inputs, so they rebuild when the dump or mods change.
 - Lookups never fail: an unknown id comes back as `unknown 0x…`.
@@ -192,7 +194,7 @@ crates/fefw-app    the gpui application.
   HP, the nine stat gains (stored as gains on top of class and personal bases; the page says so), current class and
   class list, carried items with uses/forge level, skill and art lists. Growth seed shown read-only. Changing a class
   does not recalculate weapons or class skills; the page says so.
-- **Convoy:** the fixed list of 1,329 slots, one per item kind; per-copy items (weapons, tomes, staves, shields, items
+- **Convoy:** the list of slots, one per item kind (1,329 in the base game; the count follows the game's item count and is read from the save, e.g. 1,333 on the user's PC); per-copy items (weapons, tomes, staves, shields, items
   with uses, Elixirs, Linking Rocks/Balls, the six manuals) take one slot per copy. Add item (to its own slot), remove,
   change quantity, "All materials…" (stock all 128 materials at one quantity). A damaged list (from old reference
   versions) is detected and the page goes read-only with an explanation; repair is a later version.
@@ -214,7 +216,7 @@ next.
 - Backup naming identical to the reference editor's.
 - Withdrawn units visible but read-only in v1.
 - Dark theme by default.
-- Mod names: base-format romfs overrides plus the skill mods' JSON and the accessories' CSV; DLL-only content stays
+- Mod names: the data mods' JSON patch files; DLL-only content stays
   `unknown 0x…`.
 - Slot hints say when the game loads each slot; editing touches only the picked slot.
 - Windows only for testing.
