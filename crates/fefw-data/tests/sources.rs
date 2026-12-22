@@ -32,7 +32,10 @@ fn ini_relative_paths() {
 fn ini_without_romfs() {
     let d = tempfile::tempdir().unwrap();
     let ini = write_ini(d.path(), "[fs]\nmods = a\n");
-    assert!(matches!(Sources::from_ini(&ini), Err(DataError::Missing(_))));
+    assert!(matches!(
+        Sources::from_ini(&ini),
+        Err(DataError::Missing(_))
+    ));
 }
 
 #[test]
