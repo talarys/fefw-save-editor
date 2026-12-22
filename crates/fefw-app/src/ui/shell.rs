@@ -13,6 +13,7 @@ use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
 
 use super::actions::{Find, NextPage, Redo, Reload, Save, Undo};
 use super::settings;
+use super::units::UnitsView;
 use super::widgets::apply_accent;
 use crate::model::config::{
     self, Args, Config, DEFAULT_INI, app_dir, eden_roots, eden_save_dirs, find_save_dir,
@@ -154,6 +155,7 @@ enum Pick {
 
 pub struct Shell {
     pub model: Entity<AppModel>,
+    units: Entity<UnitsView>,
     focus: FocusHandle,
     _subs: Vec<Subscription>,
 }
@@ -205,8 +207,10 @@ impl Shell {
             }
         });
 
+        let units = cx.new(|cx| UnitsView::new(model.clone(), window, cx));
         let mut shell = Shell {
             model,
+            units,
             focus,
             _subs: vec![activation],
         };
@@ -768,6 +772,8 @@ impl Render for Shell {
         );
         let area = if page == Page::Settings {
             settings::view(self, cx).into_any_element()
+        } else if page == Page::Units {
+            self.units.clone().into_any_element()
         } else {
             div()
                 .p_4()
@@ -789,7 +795,7 @@ impl Render for Shell {
                 .min_h_0()
                 .flex()
                 .child(sidebar)
-                .child(div().flex_1().child(area)),
+                .child(div().flex_1().min_w_0().child(area)),
         )
         .child(
             div()

@@ -1,7 +1,9 @@
 //! gpui views: thin; the logic lives in `crate::model`.
 pub mod actions;
+pub mod picker;
 pub mod settings;
 pub mod shell;
+pub mod units;
 pub mod widgets;
 
 use gpui::{AppContext, WindowOptions};

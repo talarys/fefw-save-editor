@@ -1,0 +1,299 @@
+//! The Units page model: rows, the detail of one unit, and the edit commands.
+//!
+//! Every command carries its slot and person and finds the unit again inside the call: units are
+//! addressed in the payload by offset, and an item edit on one unit moves every later unit, so a
+//! remembered offset (or "the current slot") would hit the wrong target.
+use fefw_data::{Label, Names};
+use fefw_save::session::{HP_MAX, LEVEL_MAX, STAT_MAX};
+use fefw_save::units::{self, Item, Unit, UnitEdit, exp_in_level, raw_exp};
+
+use super::state::AppState;
+
+/// Order of the nine stat gains (index 0 is HP, as in `UnitEdit::Stat`); same order as the
+/// reference's unit page.
+pub const STAT_NAMES: [&str; 9] = [
+    "HP", "Str", "Mag", "Dex", "Spd", "Lck", "Def", "Res", "Cha",
+];
+
+pub const READ_ONLY: &str = "Withdrawn units are read-only in this version";
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitRow {
+    pub person: u32,
+    pub start: usize,
+    pub name: Label,
+    pub level: u8,
+    pub withdrawn: bool,
+    pub search_text: String,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemRow {
+    pub id: u32,
+    pub name: Label,
+    pub forge: u8,
+    pub magic: bool,
+    pub kind: Option<u8>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct UnitDetail {
+    pub person: u32,
+    pub start: usize,
+    pub name: Label,
+    pub class: Label,
+    pub class_id: u32,
+    pub level: u8,
+    pub exp_in_level: u32,
+    pub exp_mismatch: bool,
+    pub max_hp: u32,
+    pub stats: [i16; 9],
+    pub classes: Vec<(Label, u32, u8, u8)>,
+    pub items: Vec<ItemRow>,
+    pub skill_lists: Vec<Vec<(u32, Label)>>,
+    pub growth_seed: Option<u32>,
+    pub read_only: bool,
+}
+
+fn units_of(st: &AppState, slot: usize) -> Vec<Unit> {
+    st.session
+        .slots()
+        .get(slot)
+        .and_then(|s| units::list(&s.payload).ok())
+        .unwrap_or_default()
+}
+
+/// Party order, withdrawn units last. Search text holds the label, key and hex id.
+pub fn unit_rows(st: &AppState, slot: usize) -> Vec<UnitRow> {
+    let n = &st.names;
+    let mut rows: Vec<UnitRow> = units_of(st, slot)
+        .iter()
+        .map(|u| {
+            let name = n.unit(u.person);
+            let search_text = format!(
+                "{} {} {:08x}",
+                name.text,
+                name.key.as_deref().unwrap_or(""),
+                u.person
+            );
+            UnitRow {
+                person: u.person,
+                start: u.start,
+                name,
+                level: u.level,
+                withdrawn: u.withdrawn,
+                search_text,
+            }
+        })
+        .collect();
+    rows.sort_by_key(|r| r.withdrawn); // stable: keeps party order inside each group
+    rows
+}
+
+/// True when the raw EXP total no longer fits the unit's level.
+pub fn exp_mismatch(u: &Unit) -> bool {
+    !(raw_exp(u.level, 0)..=raw_exp(u.level, 99)).contains(&u.exp)
+}
+
+/// The unit found by **person** (never by a remembered offset).
+pub fn unit_detail(st: &AppState, slot: usize, person: u32) -> Option<UnitDetail> {
+    let n: &Names = &st.names;
+    let u = units_of(st, slot).into_iter().find(|u| u.person == person)?;
+    let items = u
+        .items
+        .iter()
+        .map(|i| ItemRow {
+            id: i.id,
+            name: n.item(i.id),
+            forge: n.item_info(i.id).map_or(0, |x| x.forge),
+            magic: i.magic,
+            kind: n.item_info(i.id).map(|x| x.kind),
+        })
+        .collect();
+    Some(UnitDetail {
+        person,
+        start: u.start,
+        name: n.unit(person),
+        class: n.class(u.class),
+        class_id: u.class,
+        level: u.level,
+        exp_in_level: exp_in_level(&u),
+        exp_mismatch: exp_mismatch(&u),
+        max_hp: u.max_hp,
+        stats: u.stats,
+        classes: u
+            .classes
+            .iter()
+            .map(|&(c, a, b)| (n.class(c), c, a, b))
+            .collect(),
+        items,
+        skill_lists: u
+            .skill_lists
+            .iter()
+            .map(|l| l.iter().map(|&s| (s, n.skill(s))).collect())
+            .collect(),
+        growth_seed: u.growth_seed,
+        read_only: u.withdrawn,
+    })
+}
+
+fn parse_in(text: &str, lo: u32, hi: u32, what: &str) -> Result<u32, String> {
+    let t = text.trim();
+    t.parse::<u32>()
+        .ok()
+        .filter(|v| (lo..=hi).contains(v))
+        .ok_or_else(|| format!("{what} must be a whole number from {lo} to {hi}"))
+}
+
+/// Finds the unit, refuses withdrawn ones, builds the edit from it and applies it.
+fn run(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    what: &str,
+    build: impl FnOnce(&Unit) -> Result<UnitEdit, String>,
+) -> Result<(), String> {
+    let u = units_of(st, slot)
+        .into_iter()
+        .find(|u| u.person == person)
+        .ok_or_else(|| "That unit is no longer in this slot".to_string())?;
+    if u.withdrawn {
+        return Err(READ_ONLY.into());
+    }
+    let edit = build(&u)?;
+    let r = st.session.edit_unit(slot, u.start, edit);
+    st.apply(r, what)
+}
+
+pub fn set_level(st: &mut AppState, slot: usize, person: u32, text: &str) -> Result<(), String> {
+    let v = parse_in(text, 1, u32::from(LEVEL_MAX), "Level")?;
+    run(st, slot, person, "Changed level", |_| {
+        Ok(UnitEdit::Level(v as u8))
+    })
+}
+
+/// EXP into the level, 0-99; stored as the raw running total for the unit's current level.
+pub fn set_exp_in_level(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    text: &str,
+) -> Result<(), String> {
+    let v = parse_in(text, 0, 99, "EXP in level")?;
+    run(st, slot, person, "Changed EXP", |u| {
+        Ok(UnitEdit::Exp(raw_exp(u.level, v)))
+    })
+}
+
+pub fn set_stat(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    index: usize,
+    text: &str,
+) -> Result<(), String> {
+    if index >= STAT_NAMES.len() {
+        return Err("No such stat".into());
+    }
+    let v = parse_in(text, 0, STAT_MAX as u32, STAT_NAMES[index])?;
+    run(st, slot, person, "Changed stat", |u| {
+        if index == 0 {
+            let hp = i64::from(u.max_hp) + i64::from(v) - i64::from(u.stats[0]);
+            if !(1..=i64::from(HP_MAX)).contains(&hp) {
+                return Err(format!("Max HP must stay from 1 to {HP_MAX}"));
+            }
+        }
+        Ok(UnitEdit::Stat(index, v as i16))
+    })
+}
+
+pub fn set_class(st: &mut AppState, slot: usize, person: u32, class: u32) -> Result<(), String> {
+    run(st, slot, person, "Changed class", |_| {
+        Ok(UnitEdit::Class(class))
+    })
+}
+
+pub fn set_classes(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    list: Vec<(u32, u8, u8)>,
+) -> Result<(), String> {
+    run(st, slot, person, "Changed class list", |_| {
+        Ok(UnitEdit::Classes(list))
+    })
+}
+
+fn with_items(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    what: &str,
+    f: impl FnOnce(&mut Vec<Item>) -> Result<(), String>,
+) -> Result<(), String> {
+    run(st, slot, person, what, |u| {
+        let mut items = u.items.clone();
+        f(&mut items)?;
+        Ok(UnitEdit::Items(items))
+    })
+}
+
+/// Replaces the item in `index` with a plain copy of `id` (a forged copy's extra bytes are
+/// dropped with it).
+pub fn set_item(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    index: usize,
+    id: u32,
+) -> Result<(), String> {
+    with_items(st, slot, person, "Changed item", |items| {
+        let it = items.get_mut(index).ok_or("No such item slot")?;
+        if it.id != id {
+            it.id = id;
+            it.extra = None;
+        }
+        Ok(())
+    })
+}
+
+pub fn remove_item(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    index: usize,
+) -> Result<(), String> {
+    with_items(st, slot, person, "Removed item", |items| {
+        if index >= items.len() {
+            return Err("No such item slot".into());
+        }
+        items.remove(index);
+        Ok(())
+    })
+}
+
+pub fn add_item(st: &mut AppState, slot: usize, person: u32, id: u32) -> Result<(), String> {
+    with_items(st, slot, person, "Added item", |items| {
+        items.push(Item {
+            id,
+            extra: None,
+            magic: false,
+        });
+        Ok(())
+    })
+}
+
+pub fn set_skill_list(
+    st: &mut AppState,
+    slot: usize,
+    person: u32,
+    list_index: usize,
+    ids: Vec<u32>,
+) -> Result<(), String> {
+    run(st, slot, person, "Changed skills", |u| {
+        if list_index >= u.skill_lists.len() {
+            return Err("No such skill list".into());
+        }
+        Ok(UnitEdit::SkillList(list_index, ids))
+    })
+}
