@@ -13,6 +13,10 @@ use std::path::{Path, PathBuf};
 /// Bump when `NameTables` changes shape.
 pub const FORMAT: u32 = 1;
 
+/// Bump on any resolve/mods/flags/supports change: the key covers the input files, not the build
+/// logic, so a logic change without a bump would keep serving stale tables.
+pub const LOGIC: u32 = 1;
+
 /// Upper bound for the decompressed cache, so a corrupt file cannot eat all memory.
 const MAX_CACHE: u64 = 256 * 1024 * 1024;
 
@@ -44,9 +48,14 @@ fn rel(root: &Path, path: &Path) -> String {
         .replace('\\', "/")
 }
 
-/// Hash over `FORMAT`, the folders, and the path, size and modification time of every file the
+/// Hash over `FORMAT`, `LOGIC`, the crate version, the folders, and the path, size and modification time of every file the
 /// build reads (all `GameData/*.bin`, the four English message files, every mod patch file).
 pub fn input_key(src: &Sources) -> Result<u64> {
+    input_key_with(src, LOGIC)
+}
+
+/// `input_key` with an explicit logic revision (so a test can show that `LOGIC` is part of the key).
+pub fn input_key_with(src: &Sources, logic: u32) -> Result<u64> {
     let gd = src.romfs.join("GameData");
     let rd = std::fs::read_dir(&gd).map_err(|source| DataError::Io {
         path: gd.clone(),
@@ -75,7 +84,11 @@ pub fn input_key(src: &Sources) -> Result<u64> {
         }
     }
     lines.sort();
-    let mut text = format!("format {FORMAT}\nromfs {}\n", src.romfs.display());
+    let mut text = format!(
+        "format {FORMAT}\nlogic {logic}\nversion {}\nromfs {}\n",
+        env!("CARGO_PKG_VERSION"),
+        src.romfs.display()
+    );
     match &src.mods {
         Some(m) => {
             let _ = writeln!(text, "mods {}", m.display());

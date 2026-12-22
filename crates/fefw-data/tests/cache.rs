@@ -271,3 +271,16 @@ fn second_load_hits_cache() {
     assert_eq!(first.count(), second.count());
     assert_eq!(first.tables, second.tables);
 }
+
+#[test]
+fn logic_revision_is_part_of_the_key() {
+    let d = tempfile::tempdir().unwrap();
+    make_romfs(&d.path().join("romfs"));
+    let src = Sources {
+        romfs: d.path().join("romfs"),
+        mods: None,
+    };
+    let k = cache::input_key(&src).unwrap();
+    assert_eq!(k, cache::input_key_with(&src, cache::LOGIC).unwrap());
+    assert_ne!(k, cache::input_key_with(&src, cache::LOGIC + 1).unwrap());
+}
