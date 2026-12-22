@@ -152,3 +152,16 @@ pub fn tiny_msbt(entries: &[(&str, &str)]) -> Vec<u8> {
 pub fn tiny_msbt_utf16(entries: &[(&str, &str)]) -> Vec<u8> {
     build_msbt(entries, true)
 }
+
+/// Two different keys `<prefix><n>` with the same `id_hash` (brute force, about 80k tries).
+pub fn colliding_keys(prefix: &str) -> (String, String) {
+    let mut seen: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
+    for n in 0..2_000_000u32 {
+        let id = fefw_save::hash::id_hash(&format!("{prefix}{n}"));
+        if let Some(&first) = seen.get(&id) {
+            return (format!("{prefix}{first}"), format!("{prefix}{n}"));
+        }
+        seen.insert(id, n);
+    }
+    panic!("no collision found");
+}
