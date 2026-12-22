@@ -62,3 +62,20 @@ fn hashed_payload_is_what_is_written() {
         assert_eq!(back.payload, f.hashed_payload(), "{name}");
     }
 }
+
+#[test]
+fn oversized_decompression_is_refused() {
+    // a valid slot whose payload is a few hundred MiB of zeros compresses to almost nothing
+    let f = SlotFile {
+        header: SlotFile::read(&fixture_slots().first().map(|s| s.1.clone()).unwrap_or_default())
+            .map(|f| f.header)
+            .unwrap_or([0u8; 0x100]),
+        payload: vec![0u8; 300 << 20],
+    };
+    let raw = f.to_bytes().unwrap();
+    assert!(raw.len() < 1 << 20);
+    assert!(matches!(
+        SlotFile::read(&raw),
+        Err(SaveError::Corrupt(_))
+    ));
+}

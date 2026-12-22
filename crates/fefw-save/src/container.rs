@@ -1,3 +1,5 @@
+use std::io::Read;
+
 use crate::error::{Result, SaveError};
 use crate::hash::fnv1_32;
 
@@ -5,6 +7,8 @@ pub const MAGIC: u32 = 0xCDEF_BCDD;
 const HEADER_LEN: usize = 0x100;
 const FRAME_AT: usize = 0x124;
 const ZSTD_LEVEL: i32 = 12;
+/// Largest payload accepted after decompression (real saves are a few MiB).
+const MAX_PAYLOAD: usize = 256 << 20;
 
 /// A slot file: the 0x100-byte header and the decompressed payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -48,7 +52,20 @@ impl SlotFile {
             .and_then(|end| raw.get(FRAME_AT..end))
             .ok_or_else(corrupt)?;
         let payload = if u32_at(raw, 0x110) == Some(3) {
-            zstd::stream::decode_all(body).map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?
+            let mut out = Vec::new();
+            let dec = zstd::stream::Decoder::new(body)
+                .map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?;
+            // read one byte past the cap to tell "exactly at the cap" from "over it"
+            dec.take(MAX_PAYLOAD as u64 + 1)
+                .read_to_end(&mut out)
+                .map_err(|e| SaveError::Corrupt(format!("zstd: {e}")))?;
+            if out.len() > MAX_PAYLOAD {
+                return Err(SaveError::Corrupt(format!(
+                    "payload larger than {} MiB",
+                    MAX_PAYLOAD >> 20
+                )));
+            }
+            out
         } else {
             body.to_vec()
         };
