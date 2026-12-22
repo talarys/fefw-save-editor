@@ -29,6 +29,12 @@
    in `rust-toolchain.toml`. The app starts via `gpui_platform::application()` (no `Application::new` in 0.3.0).
    Plan approved (current-HP editing deferred). Branch `plan-3-app`: tasks 1-4 done 2026-12-22 (config/discovery, app
    state/save flow, search, app shell + Settings; 141 workspace tests; edits measured at ~4 ms, so they stay on the UI thread). Tasks 5-6 (Units, Convoy) done 2026-12-22 (166 workspace tests); Tasks 7-9 (Player, Supports, Flags) done 2026-12-22 (181 workspace tests); task 10 (end-to-end test `tests/e2e.rs`, CLAUDE.md, notes) done 2026-12-22 (182 workspace tests). All three plans are built. Manual UI list: `notes/ui-checklist.md`. Ledger: `.superpowers/sdd/2026-12-22-plan-3-app/progress.md`.
+7. Plan 4 (UI round 2: stat sliders, stat budget, grouped convoy): design approved
+   (`docs/superpowers/specs/2026-12-22-ui-stat-sliders-convoy-groups-design.md`); plan 4 written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-4-ui-round-2.md`, 8 tasks, branch `plan-4-ui-round-2`, not pushed).
+   gpui-component 1.0.0 has a usable Slider (state from gpui-base 1.1.0; modified keys ignored, so Shift+arrow is ours).
+   Our calls to confirm: Give all tops per-copy items up to N copies (never adds beyond, never removes); Reset to loaded
+   is not checked against level/budget; groups start collapsed.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).
