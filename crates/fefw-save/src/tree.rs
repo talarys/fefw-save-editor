@@ -162,7 +162,7 @@ impl Tree {
         Ok(())
     }
 
-    fn is_convoy(&self, at: usize, end: usize) -> Result<bool> {
+    pub fn is_convoy(&self, at: usize, end: usize) -> Result<bool> {
         let p = &self.payload;
         if end < at + 8 || get_u8(p, at + 4)? != 1 {
             return Ok(false);
