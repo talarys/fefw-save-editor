@@ -68,6 +68,10 @@ fn edit_every_page_then_save() {
         let target = if sv.rows[0].points == 400 { 401 } else { 400 };
         supports::set_points(&mut st, slot, pair, &target.to_string()).unwrap();
         support_edit = Some((pair, target));
+    } else if st.names.tables.is_some() {
+        panic!("dump names are present but the support pair table was not found");
+    } else {
+        eprintln!("SKIP supports: no name tables (dump absent), support edit not tested");
     }
 
     // Flags: first flag.

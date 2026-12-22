@@ -35,6 +35,10 @@
 - Review plan 2. Spec still has two pre-revision lines about mods (Constraints "do not share one format", Calls made "CSV").
 - Reference clone now at the session scratchpad; the oracle's default path in tools/oracle/run.ps1 is stale (pass -Reference; the reference sources sit at the repo root, not in src).
 
+## Review follow-ups (plan 3, 2026-12-22)
+- Opus review findings fixed (per-slot reload, convoy home-slot checks, duplicate person ids, ids-only health, settings rollback, inferred wording, e2e supports assert). See the plan 3 ledger.
+- Deferred, measure in the user's hand test: Flags page rebuilds all rows on every model update; tasklist runs synchronously on Save; Supports page recomputes `find_table` per render.
+
 ## Review follow-ups (plan 1)
 - Deferred: position-keyed edit addressing (units/flags addressed by payload position); fuzz tests for `Tree::read` and the edit paths.
 - `fix_embedded_hashes` still scans the whole payload for the save magic (only the byte-for-byte read-back check guards it); restricting it to tree-known embedded saves needs the tree in `SlotFile::to_bytes`.

@@ -53,7 +53,8 @@ pub struct ItemInfo {
     /// Always true: the rule comes from observed convoys, not from game data.
     pub own_slot_inferred: bool,
     /// Position of the item among the item rows (the base tables first, then mod rows); a
-    /// stacking item's convoy slot is `row + 23` (observed, so inferred).
+    /// stacking item's convoy slot is `row + constant`; the constant differs between game
+    /// versions, so the app learns it from the stacks already in the convoy (inferred).
     #[serde(default)]
     pub row: u32,
 }
