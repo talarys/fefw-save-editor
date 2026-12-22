@@ -1,6 +1,8 @@
 mod common;
 use common::*;
 use fefw_app::model::convoy::*;
+use fefw_app::model::search::Query;
+use std::collections::HashSet;
 use fefw_app::model::state::{AppState, Loaded};
 use fefw_data::tables::{Entry, NameTables};
 use fefw_data::{Category, ItemInfo, Names, Origin};
@@ -31,13 +33,19 @@ fn info(kind: u8, usage: u8, own_slot: bool, row: u32) -> ItemInfo {
     }
 }
 
-/// Three gear items (rows 0-2) and ten stacking materials (rows 10-19).
+/// Three gear items (rows 0-2), two kind-4 per-copy items, one kind-9 stack and ten stacking materials (rows 10-19).
 fn synth() -> Names {
     let mut t = NameTables::default();
     for (i, id) in GEAR.iter().enumerate() {
         t.items.insert(*id, entry(&format!("G{i}")));
         t.item_info.insert(*id, info(1, 1, true, i as u32));
     }
+    for (i, id) in [110u32, 111].iter().enumerate() {
+        t.items.insert(*id, entry(&format!("K{i}")));
+        t.item_info.insert(*id, info(4, 1, true, 3 + i as u32));
+    }
+    t.items.insert(300, entry("X0"));
+    t.item_info.insert(300, info(9, 1, false, 30));
     for (i, id) in STACKS.iter().enumerate() {
         t.items.insert(*id, entry(&format!("S{i}")));
         t.item_info.insert(*id, info(14, 13, false, 10 + i as u32));
@@ -352,4 +360,120 @@ fn game_written_saves_are_not_damaged() {
         let (h, _, _) = view(&st.session, i, &n);
         assert!(!matches!(h, Health::Damaged(_)), "{}", st.session.slots()[i].name);
     }
+}
+
+#[test]
+fn rows_carry_their_group() {
+    let n = synth();
+    let Some((_t, mut st)) = state_with(n.clone()) else { return };
+    let slot = st.slot;
+    apply_convoy(&mut st, slot, |c| {
+        let mut d = c.clone();
+        for s in d.slots.iter_mut() {
+            *s = Slot { qty: 0, item: None };
+        }
+        put(&mut d, 0, 100, 1);
+        put(&mut d, 1, 300, 4);
+        put(&mut d, 2, 203, 2);
+        Ok(d)
+    })
+    .unwrap();
+    let (_, rows, _) = view(&st.session, slot, &n);
+    let g: Vec<_> = rows.iter().map(|r| r.group).collect();
+    assert_eq!(g, vec![GroupKey::Kind(1), GroupKey::Kind(9), GroupKey::Materials]);
+    let (_, rows, _) = view(&st.session, slot, &Names::ids_only("test"));
+    assert!(rows.iter().all(|r| r.group == GroupKey::Unknown));
+}
+
+#[test]
+fn labels_generic_and_fallback() {
+    assert_eq!(group_label(GroupKey::Kind(200)), "Type 200");
+    assert_eq!(group_label(GroupKey::Materials), "Materials");
+    assert_eq!(group_label(GroupKey::Unknown), "Unknown type");
+    let mut kinds = HashSet::new();
+    let mut labels = HashSet::new();
+    for (k, l) in KIND_LABELS {
+        assert!(l.is_ascii());
+        assert!(kinds.insert(*k));
+        assert!(labels.insert(*l));
+    }
+}
+
+#[test]
+fn group_items_in_row_order() {
+    let n = synth();
+    assert_eq!(group_items(&n, GroupKey::Materials), materials(&n));
+    assert_eq!(group_items(&n, GroupKey::Kind(4)), vec![110, 111]);
+    assert_eq!(
+        all_groups(&n),
+        vec![GroupKey::Kind(1), GroupKey::Kind(4), GroupKey::Kind(9), GroupKey::Materials]
+    );
+    assert!(all_groups(&Names::ids_only("test")).is_empty());
+}
+
+fn row(index: usize, id: u32, name: &str, group: GroupKey) -> ConvoyRow {
+    ConvoyRow {
+        index,
+        id,
+        name: fefw_data::Label {
+            text: name.into(),
+            key: None,
+            known: true,
+            inferred: false,
+        },
+        qty: 1,
+        forge: 0,
+        own_slot: Some(false),
+        inferred: false,
+        search_text: format!("{name} {id:08x}"),
+        group,
+    }
+}
+
+#[test]
+fn lines_collapse_and_counts() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(1, 300, "X0", GroupKey::Kind(9)),
+        row(2, 203, "S3", GroupKey::Materials),
+        row(3, 204, "S4", GroupKey::Materials),
+    ];
+    let collapsed: HashSet<GroupKey> = [GroupKey::Materials].into();
+    let l = lines(&all_groups(&n), &rows, &Query::default(), &collapsed);
+    let headers: Vec<_> = l
+        .iter()
+        .filter_map(|x| match x {
+            Line::Header { key, count, open, .. } => Some((*key, *count, *open)),
+            Line::Row(_) => None,
+        })
+        .collect();
+    assert_eq!(
+        headers,
+        vec![
+            (GroupKey::Kind(1), 1, true),
+            (GroupKey::Kind(4), 0, true),
+            (GroupKey::Kind(9), 1, true),
+            (GroupKey::Materials, 2, false),
+        ]
+    );
+    assert_eq!(l.iter().filter(|x| matches!(x, Line::Row(_))).count(), 2);
+}
+
+#[test]
+fn lines_search_opens_groups() {
+    let n = synth();
+    let rows = vec![
+        row(0, 100, "G0", GroupKey::Kind(1)),
+        row(2, 203, "S3", GroupKey::Materials),
+        row(3, 204, "S4", GroupKey::Materials),
+    ];
+    let collapsed: HashSet<GroupKey> = [GroupKey::Materials].into();
+    let l = lines(&all_groups(&n), &rows, &Query::parse("s3"), &collapsed);
+    assert_eq!(l.len(), 2);
+    assert!(matches!(&l[0], Line::Header { key: GroupKey::Materials, count: 1, open: true, .. }));
+    assert!(matches!(&l[1], Line::Row(r) if r.id == 203));
+    let l = lines(&all_groups(&n), &rows, &Query::default(), &collapsed);
+    assert!(l.iter().any(|x| matches!(x, Line::Header { key: GroupKey::Materials, open: false, .. })));
+    assert!(!l.iter().any(|x| matches!(x, Line::Row(r) if r.group == GroupKey::Materials)));
 }

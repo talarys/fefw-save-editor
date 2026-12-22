@@ -16,11 +16,14 @@
 //!   the pool by the game (3 in the dump); adding one of those lands in a slot the game ignores.
 //! - Materials are the run of consecutive item rows with kind 14, 0 uses and usage 13, 20 or 22
 //!   (two trial items inside the run, marked by their key, are left out).
+use std::collections::HashSet;
+
 use fefw_data::{Category, ItemInfo, Label, Names};
 use fefw_save::convoy::{self, Convoy, Slot};
 use fefw_save::session::Session;
 use fefw_save::units::Item;
 
+use super::search::Query;
 use super::state::AppState;
 
 /// Most copies in one stacking slot.
@@ -49,6 +52,7 @@ pub struct ConvoyRow {
     pub own_slot: Option<bool>,
     pub inferred: bool,
     pub search_text: String,
+    pub group: GroupKey,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -124,6 +128,7 @@ pub fn view(s: &Session, slot: usize, n: &Names) -> (Health, Vec<ConvoyRow>, usi
         return (h, Vec::new(), 0);
     };
     let free = c.slots.iter().filter(|s| is_empty(s)).count();
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
     let rows = c
         .slots
         .iter()
@@ -148,6 +153,7 @@ pub fn view(s: &Session, slot: usize, n: &Names) -> (Health, Vec<ConvoyRow>, usi
                 own_slot: info.map(|i| i.own_slot || it.extra.is_some()),
                 inferred: info.is_some_and(|i| i.own_slot_inferred),
                 search_text,
+                group: group_of(n, &mats, it.id),
             })
         })
         .collect();
@@ -393,6 +399,117 @@ pub fn all_materials(
         }
     }
     Ok((out, r))
+}
+
+/// An item-type group of the convoy page. The derived order is the display order: kinds
+/// ascending, then materials, then items the tables do not know.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum GroupKey {
+    Kind(u8),
+    Materials,
+    Unknown,
+}
+
+/// Generic plural words for item kinds (written by us, not taken from the game).
+pub const KIND_LABELS: &[(u8, &str)] = &[
+    (0, "Swords"),
+    (1, "Lances"),
+    (2, "Axes"),
+    (3, "Bows"),
+    (4, "Gauntlets"),
+    (6, "Spells"),
+    (7, "Monster attacks"),
+];
+
+pub fn group_label(key: GroupKey) -> String {
+    match key {
+        GroupKey::Materials => "Materials".into(),
+        GroupKey::Unknown => "Unknown type".into(),
+        GroupKey::Kind(k) => KIND_LABELS
+            .iter()
+            .find(|(n, _)| *n == k)
+            .map_or_else(|| format!("Type {k}"), |(_, l)| (*l).to_string()),
+    }
+}
+
+pub fn group_of(n: &Names, mats: &HashSet<u32>, id: u32) -> GroupKey {
+    if mats.contains(&id) {
+        GroupKey::Materials
+    } else {
+        n.item_info(id).map_or(GroupKey::Unknown, |i| GroupKey::Kind(i.kind))
+    }
+}
+
+/// Every group of every item in the names, sorted and without repeats.
+pub fn all_groups(n: &Names) -> Vec<GroupKey> {
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
+    let mut v: Vec<GroupKey> = n
+        .all(Category::Item)
+        .into_iter()
+        .map(|(id, _)| group_of(n, &mats, id))
+        .collect();
+    v.sort();
+    v.dedup();
+    v
+}
+
+/// Every item id of a group, in item-table row order.
+pub fn group_items(n: &Names, key: GroupKey) -> Vec<u32> {
+    let mats: HashSet<u32> = materials(n).into_iter().collect();
+    let mut v: Vec<(u32, u32)> = n
+        .all(Category::Item)
+        .into_iter()
+        .filter(|(id, _)| group_of(n, &mats, *id) == key)
+        .map(|(id, _)| (n.item_info(id).map_or(u32::MAX, |i| i.row), id))
+        .collect();
+    v.sort_unstable();
+    v.into_iter().map(|(_, id)| id).collect()
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Line {
+    Header {
+        key: GroupKey,
+        label: String,
+        count: usize,
+        open: bool,
+    },
+    Row(ConvoyRow),
+}
+
+/// The page's lines: a header per group, rows under open groups. A search shows only groups
+/// with a match, all open; clearing it brings back `collapsed`.
+pub fn lines(
+    groups: &[GroupKey],
+    rows: &[ConvoyRow],
+    q: &Query,
+    collapsed: &HashSet<GroupKey>,
+) -> Vec<Line> {
+    let hit = |r: &ConvoyRow| {
+        q.words.iter().all(|w| r.search_text.to_lowercase().contains(w.as_str()))
+    };
+    let searching = !q.words.is_empty();
+    let mut keys: Vec<GroupKey> = groups.iter().copied().chain(rows.iter().map(|r| r.group)).collect();
+    keys.sort();
+    keys.dedup();
+    let mut out = Vec::new();
+    for key in keys {
+        let mine: Vec<&ConvoyRow> = rows.iter().filter(|r| r.group == key && hit(r)).collect();
+        if searching && mine.is_empty() {
+            continue;
+        }
+        let open = searching || !collapsed.contains(&key);
+        out.push(Line::Header {
+            key,
+            label: group_label(key),
+            count: mine.len(),
+            open,
+        });
+        if open {
+            out.extend(mine.into_iter().cloned().map(Line::Row));
+        }
+    }
+    out
 }
 
 /// Reads the slot's convoy, refuses unless it is healthy, applies `f` and records the edit.
