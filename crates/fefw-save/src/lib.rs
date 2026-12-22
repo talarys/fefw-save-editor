@@ -4,6 +4,7 @@ pub mod bytes;
 pub mod container;
 pub mod convoy;
 pub mod error;
+pub mod flags;
 pub mod hash;
 pub mod player;
 pub mod tree;
