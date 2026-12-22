@@ -35,7 +35,7 @@
    gpui-component 1.0.0 has a usable Slider (state from gpui-base 1.1.0; modified keys ignored, so Shift+arrow is ours).
    Our calls to confirm: Give all tops per-copy items up to N copies (never adds beyond, never removes); Reset to loaded
    is not checked against level/budget; groups start collapsed.
-   Branch progress 2026-12-22: tasks 1-5 done (stat rules, budget settings, Reset to loaded, convoy groups, group Set quantity / give-all model); 218 workspace tests. Next: task 6 (Units sliders UI). User wording: Give all on per-copy items tops up to N; UI says "Set quantity". Ledger: `.superpowers/sdd/2026-12-22-plan-4-ui-round-2/progress.md`.
+   Branch progress 2026-12-22: all 8 tasks built (stat rules, budget settings, Reset to loaded, convoy groups, group commands, Units sliders, grouped Convoy page, Settings switch + unsaved marker); 220 workspace tests. Awaiting the user's hand pass with the plan-4 sections of `notes/ui-checklist.md` (Units: stats, Convoy: groups, Settings: stat budget, Unsaved marker). Ledger: `.superpowers/sdd/2026-12-22-plan-4-ui-round-2/progress.md`.
 
 ## Pending
 - Remaining: whole-branch review of `plan-3-app`; the user's UI pass with `notes/ui-checklist.md`; try an edited slot in the game; push to the public repo (not pushed yet).

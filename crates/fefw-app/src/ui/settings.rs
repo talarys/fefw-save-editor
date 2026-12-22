@@ -1,9 +1,12 @@
 //! The Settings page.
-use gpui::{Context, IntoElement, ParentElement, Styled, div};
+use gpui::{Context, IntoElement, ParentElement, Styled, div, px};
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::Input;
+use gpui_component::switch::Switch;
 use gpui_component::{ActiveTheme, Disableable};
 
 use super::shell::Shell;
+use super::widgets::inline_error;
 use crate::model::config::Theme;
 
 const ACCENTS: [(&str, &str); 4] = [
@@ -23,6 +26,8 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
         .as_ref()
         .map_or_else(String::new, |d| d.display().to_string());
     let busy = m.busy_names;
+    let budget_on = m.config.stat_budget;
+    let per_level_error = shell.per_level_error.clone();
     let report = m
         .state
         .as_ref()
@@ -85,6 +90,36 @@ pub fn view(shell: &Shell, cx: &mut Context<Shell>) -> impl IntoElement {
                 .child("Accent colour")
                 .child(accents),
         )
+        .child({
+            let mut col = div()
+                .flex()
+                .flex_col()
+                .gap_2()
+                .child("Stat budget")
+                .child(
+                    Switch::new("stat-budget")
+                        .label("Limit each unit's stat points")
+                        .checked(budget_on)
+                        .on_click(cx.listener(|this, on: &bool, _, cx| {
+                            let per = this.model.read(cx).config.budget().per_level;
+                            this.set_budget(*on, per, cx);
+                        })),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child("Points per level")
+                        .child(div().w(px(80.0)).child(Input::new(&shell.per_level))),
+                );
+            if let Some(e) = per_level_error {
+                col = col.child(inline_error(cx, e));
+            }
+            col.child(div().text_sm().text_color(muted).child(
+                "Limits each unit's 9 stat gains (HP included) to level \u{d7} points per level. Units already over the limit are left as they are and can only be lowered.",
+            ))
+        })
         .child(
             div()
                 .flex()

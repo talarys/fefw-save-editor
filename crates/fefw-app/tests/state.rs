@@ -1,6 +1,6 @@
 mod common;
 use common::*;
-use fefw_app::model::messages::{status_names, user_message};
+use fefw_app::model::messages::{status_names, unsaved_text, user_message};
 use fefw_app::model::slots::slot_entries;
 use fefw_app::model::state::*;
 use fefw_data::Names;
@@ -280,4 +280,11 @@ fn edit_latency() {
     }
     println!("edit_unit(items): {unit_ms:.2} ms");
     assert!(unit_ms < 100.0);
+}
+
+#[test]
+fn unsaved_text_counts() {
+    assert_eq!(unsaved_text(0), "");
+    assert_eq!(unsaved_text(1), "1 slot unsaved");
+    assert_eq!(unsaved_text(3), "3 slots unsaved");
 }

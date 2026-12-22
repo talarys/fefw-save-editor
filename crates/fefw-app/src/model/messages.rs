@@ -41,3 +41,12 @@ pub fn status_names(n: &Names) -> String {
         _ => format!("names: {} \u{2713}", thousands(n.count())),
     }
 }
+
+/// The status bar's unsaved-slots text (empty when nothing is unsaved).
+pub fn unsaved_text(n: usize) -> String {
+    match n {
+        0 => String::new(),
+        1 => "1 slot unsaved".into(),
+        n => format!("{n} slots unsaved"),
+    }
+}

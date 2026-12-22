@@ -85,3 +85,14 @@ Tip: `FEFW_START_PAGE=Player` (or Supports, Flags, ...) opens that page first.
 7. Edit then switch slot: the selection clears; the other slot's flags show.
 8. Ids-only mode: every flag is `unknown 0x...`; search by hex still works.
 9. Ctrl+S then reopen: the flag value persists.
+
+## Settings: stat budget (plan 4)
+1. Settings has a `Stat budget` switch (off by default) and `Points per level` (5). An old settings file without the keys opens with the switch off and 5.
+2. Switch on: Units shows `Points N / B (level L x 5)` at once; no unit changes (Undo stays grey).
+3. A unit over budget shows the line in red; raising a stat is refused with the message, lowering works.
+4. Points per level: `0`, `51`, `x` give a red message under the field and change nothing; leaving the field restores the stored number. `12` changes the budget at once.
+5. Restart: both settings are kept.
+
+## Unsaved marker (plan 4)
+1. Edit anything: the slot button shows a dot, the top-bar `N unsaved` is yellow, the status bar says `1 slot unsaved`, on every page.
+2. Save clears all three.

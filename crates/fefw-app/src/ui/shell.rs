@@ -8,6 +8,7 @@ use gpui::{
     PathPromptOptions, Render, StatefulInteractiveElement, Styled, Subscription, Window, div, px,
 };
 use gpui_component::button::{Button, ButtonVariants};
+use gpui_component::input::{InputEvent, InputState};
 use gpui_component::theme::ThemeMode;
 use gpui_component::{ActiveTheme, Disableable, Theme, WindowExt};
 
@@ -23,7 +24,8 @@ use crate::model::config::{
     self, Args, Config, DEFAULT_INI, app_dir, eden_roots, eden_save_dirs, find_save_dir,
     recomp_candidates,
 };
-use crate::model::messages::status_names;
+use crate::model::messages::{status_names, unsaved_text};
+use crate::model::stats::parse_per_level;
 use crate::model::slots::slot_entries;
 use crate::model::state::{AppState, Banner, Loaded, SaveOutcome, game_running, load, save_flow};
 
@@ -165,12 +167,16 @@ pub struct Shell {
     supports: Entity<SupportsView>,
     flags: Entity<FlagsView>,
     focus: FocusHandle,
+    /// Settings: the points-per-level input and its refusal message.
+    pub per_level: Entity<InputState>,
+    pub per_level_error: Option<String>,
     _subs: Vec<Subscription>,
 }
 
 impl Shell {
     pub fn new(args: Args, cfg: Config, window: &mut Window, cx: &mut Context<Self>) -> Shell {
         let start = discover(&args, &cfg);
+        let per_level_text = cfg.budget().per_level.to_string();
         let model = cx.new(|_| AppModel {
             state: None,
             config: cfg,
@@ -223,6 +229,13 @@ impl Shell {
         let player = cx.new(|cx| PlayerPage::new(model.clone(), window, cx));
         let supports = cx.new(|cx| SupportsView::new(model.clone(), window, cx));
         let flags = cx.new(|cx| FlagsView::new(model.clone(), window, cx));
+        let per_level = cx.new(|cx| InputState::new(window, cx).default_value(per_level_text));
+        let per_level_sub =
+            cx.subscribe_in(&per_level, window, |this, _, e: &InputEvent, window, cx| {
+                if matches!(e, InputEvent::PressEnter { .. } | InputEvent::Blur) {
+                    this.commit_per_level(matches!(e, InputEvent::Blur), window, cx);
+                }
+            });
         let mut shell = Shell {
             model,
             units,
@@ -231,7 +244,9 @@ impl Shell {
             supports,
             flags,
             focus,
-            _subs: vec![activation],
+            per_level,
+            per_level_error: None,
+            _subs: vec![activation, per_level_sub],
         };
         match start {
             Some(dir) => shell.load_dir(dir, window, cx),
@@ -530,6 +545,48 @@ impl Shell {
         });
     }
 
+    /// Switches the stat budget and/or its points per level. Never edits a slot.
+    pub fn set_budget(&mut self, on: bool, per_level: u16, cx: &mut Context<Self>) {
+        self.model.update(cx, |m, cx| {
+            m.config.stat_budget = on;
+            m.config.points_per_level = per_level;
+            Shell::store_config(m);
+            let b = m.config.budget();
+            if let Some(st) = m.state.as_mut() {
+                st.budget = b;
+            }
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// Commits the typed points per level; on a refusal the message shows, and leaving the
+    /// field restores the stored number.
+    fn commit_per_level(&mut self, blur: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.per_level.read(cx).value().to_string();
+        let (on, stored) = {
+            let c = &self.model.read(cx).config;
+            (c.stat_budget, c.budget().per_level)
+        };
+        match parse_per_level(&text) {
+            Ok(v) => {
+                self.per_level_error = None;
+                if v != stored {
+                    self.set_budget(on, v, cx);
+                }
+            }
+            Err(e) => {
+                self.per_level_error = Some(e);
+                if blur {
+                    let t = stored.to_string();
+                    self.per_level.update(cx, |i, cx| i.set_value(t, window, cx));
+                    self.per_level_error = None;
+                }
+            }
+        }
+        cx.notify();
+    }
+
     pub fn set_theme(&mut self, theme: config::Theme, cx: &mut Context<Self>) {
         let mode = match theme {
             config::Theme::Dark => ThemeMode::Dark,
@@ -684,7 +741,10 @@ impl Render for Shell {
                 let title = slot_entries(&st.session)
                     .into_iter()
                     .find(|e| e.index == st.slot)
-                    .map_or_else(|| "(no slot)".to_string(), |e| e.title);
+                    .map_or_else(
+                        || "(no slot)".to_string(),
+                        |e| format!("{}{}", e.title, if e.dirty { " \u{25cf}" } else { "" }),
+                    );
                 (
                     st.dirty_count(),
                     title,
@@ -723,7 +783,7 @@ impl Render for Shell {
                 cx.listener(|this, _, window, cx| this.open_slot_picker(window, cx)),
             ))
             .child(div().flex_1())
-            .child(div().text_sm().text_color(muted).child(if dirty > 0 {
+            .child(div().text_sm().text_color(cx.theme().warning).child(if dirty > 0 {
                 format!("\u{25cf} {dirty} unsaved")
             } else {
                 String::new()
@@ -833,7 +893,14 @@ impl Render for Shell {
             .state
             .as_ref()
             .map_or((String::new(), String::new()), |s| {
-                (s.status.clone(), status_names(&s.names))
+                let unsaved = unsaved_text(s.dirty_count());
+                let names = status_names(&s.names);
+                let right = if unsaved.is_empty() {
+                    names
+                } else {
+                    format!("{unsaved}   {names}")
+                };
+                (s.status.clone(), right)
             });
         root.child(
             div()
