@@ -15,9 +15,9 @@
    Tasks 6-8 (convoy, flags, supports) and the tree stack fix done 2026-12-22. Task 9 (session: undo,
    verification, backups, safe writes) done 2026-12-22. Whole-branch review fixes done 2026-12-22 (60 tests). Next: plan 2.
    Detailed ledger: `.superpowers/sdd/2026-12-20-plan-1-save-engine/progress.md` (git-ignored).
-5. Plan 2 (name tables, `fefw-data`): plan 2 written, awaiting review
-   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-5 done
-   2026-12-22 (sources, table reader, MSBT reader, base build + resolve, mod JSON patches); next task 6 (flag names).
+5. Plan 2 (name tables, `fefw-data`): plan written, awaiting review
+   (`docs/superpowers/plans/2026-12-22-plan-2-name-tables.md`, 8 tasks). Branch `plan-2-name-tables`: tasks 1-8 done
+   2026-12-22 (116 workspace tests); next: whole-branch review, then plan 3 (gpui app).
    Ledger: `.superpowers/sdd/2026-12-22-plan-2-name-tables/progress.md`.
    Support point order (probe, 2026-12-22): the point-table pair hash is `fnv1_32("RID_<A>_RID_<B>")` over the
    Reliance characters (one order per pair in a save); every known hash of every oracle fixture matches, so
